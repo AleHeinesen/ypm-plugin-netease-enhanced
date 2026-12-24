@@ -95,8 +95,12 @@ test("qualities() combines song music detail sizes with privileges and marks una
   assert.equal(byId.lossless.size, 31000000);
   assert.equal(byId.lossless.available, true);
   assert.equal(byId.hires.sampleRate, 96000);
+  assert.equal(byId.hires.bitDepth, undefined);
+  assert.equal(byId.hires.format, "flac");
   assert.equal(byId.hires.available, false);
   assert.equal(byId.hires.reason, "VIP");
+  assert.equal(byId.jymaster.bitDepth, undefined);
+  assert.equal(byId.jymaster.format, undefined);
   assert.equal(byId.jymaster.available, false);
   assert.equal(byId.jymaster.reason, "SVIP");
   assert.equal(byId.jyeffect.available, false);

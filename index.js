@@ -1047,8 +1047,15 @@ export async function qualities({ id: value }) {
       if (Number(info.br) > 0) opt.bitRate = Number(info.br);
       if (Number(info.size) > 0) opt.size = Number(info.size);
       if (Number(info.sr) > 0) opt.sampleRate = Number(info.sr);
-      if (qid === "hires" || qid === "jymaster") opt.bitDepth = 24;
-      opt.format = rank >= QUALITY_RANK.lossless ? "flac" : "mp3";
+      if (Number(info.bitDepth || info.bd) > 0) opt.bitDepth = Number(info.bitDepth || info.bd);
+      const explicitFmt = String(info.type || info.format || "").toLowerCase();
+      if (explicitFmt) {
+        opt.format = explicitFmt;
+      } else if (qid === "standard" || qid === "high") {
+        opt.format = "mp3";
+      } else if (qid === "lossless" || qid === "hires") {
+        opt.format = "flac";
+      }
     }
     const absent = hasDetail ? !info : (maxRank !== null && rank > maxRank);
     if (absent) {
