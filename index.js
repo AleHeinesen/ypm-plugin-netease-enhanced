@@ -1246,6 +1246,19 @@ export async function comments({ id: value, sort = "new", offset = 0 }) {
   };
 }
 
+// 单曲红心收藏数与评论总数，供正在播放页轻量展示；任一接口失败不影响另一项。
+export async function trackStats({ id: value }) {
+  const songId = id(value);
+  const [red, cmt] = await Promise.all([
+    api("/api/song/red/count", { songId }).catch(() => null),
+    api(`/api/v1/resource/comments/R_SO_4_${songId}`, { rid: songId, limit: 1, offset: 0 }).catch(() => null),
+  ]);
+  return {
+    likes: Math.max(0, Number(red?.data?.count) || 0),
+    comments: Math.max(0, Number(cmt?.total) || 0),
+  };
+}
+
 const songPageURL = (songId) => `https://music.163.com/song?id=${id(songId)}`;
 const canCopySongLink = (track) =>
   (!track?.source || track.source === "netease") && /^0*[1-9]\d*$/.test(String(track?.id ?? ""));

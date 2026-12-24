@@ -1368,6 +1368,17 @@ test("播放上报：关闭上报开关后 nowPlaying 与 playEnded 均不上报
   assert.equal(r.requests.length, 2);
 });
 
+test("trackStats 并发获取单曲红心数与评论总数", async () => {
+  const r = await runtime("zh-CN");
+  r.env.reply = (_, url) => {
+    if (url.includes("/song/red/count")) return { code: 200, data: { count: 6843436, countDesc: "100w+" } };
+    if (url.includes("/resource/comments/R_SO_4_186016")) return { code: 200, total: 2954321, comments: [] };
+    return { code: 200 };
+  };
+  const stats = await r.plugin.trackStats({ id: "186016" });
+  assert.deepEqual({ ...stats }, { likes: 6843436, comments: 2954321 });
+});
+
 test("歌曲菜单可复制公开网页链接，不登录、不打开网页，也不请求网络", async () => {
   const r = await runtime("en");
   const track = { id: "9007199254740993", source: "netease", url: "https://example.invalid/private" };
