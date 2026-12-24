@@ -1280,7 +1280,11 @@ const reportable = (track) => {
   return songId;
 };
 
+const reportPlaybackOn = () =>
+  typeof host.setting !== "function" || host.setting("reportPlayback") === "true";
+
 export async function nowPlaying({ track } = {}) {
+  if (!reportPlaybackOn()) return;
   const songId = reportable(track);
   if (!songId) return;
   await report([{ action: "startplay", json: { id: Number(songId), type: "song", mainsite: "1", mainsiteWeb: "1", content: "id=" } }]);
@@ -1300,6 +1304,7 @@ const worthReporting = (durationMs, playedMs) => {
 };
 
 export async function playEnded({ track, played } = {}) {
+  if (!reportPlaybackOn()) return;
   const songId = reportable(track);
   if (!songId) return;
   const duration = Number(track?.duration) || 0;

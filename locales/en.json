@@ -137,5 +137,7 @@
   "母带": "Master",
   "母带级无损": "Studio Master Lossless",
   "暂无": "N/A",
-  "付费": "Paid"
+  "付费": "Paid",
+  "上报播放记录": "Report playback history",
+  "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报": "Report listening history to NetEase (updates recently played, listening charts, and recommendations); disable to stop all reporting"
 }

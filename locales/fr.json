@@ -137,5 +137,7 @@
   "母带": "Master",
   "母带级无损": "Master studio sans perte",
   "暂无": "Indisp.",
-  "付费": "Payant"
+  "付费": "Payant",
+  "上报播放记录": "Signaler l'historique d'écoute",
+  "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报": "Envoie vos écoutes à NetEase (met à jour l'historique, le classement et les recommandations) ; désactivez pour ne rien envoyer"
 }

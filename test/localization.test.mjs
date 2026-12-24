@@ -35,7 +35,12 @@ async function runtime(language = "en") {
   const store = new Map();
   const prompts = [], requests = [], openedURLs = [];
   let payload;
-  const env = { language, status: 200, body: null, settings: {} };
+  const defaultSettings = Object.fromEntries(
+    (manifest.settings || [])
+      .filter((s) => s.key && s.default !== undefined && s.default !== "" && s.default !== false)
+      .map((s) => [s.key, s.default === true ? "true" : String(s.default)]),
+  );
+  const env = { language, status: 200, body: null, settings: { ...defaultSettings } };
   const context = vm.createContext({
     URL, URLSearchParams, AbortSignal, console,
     Date: class extends Date { static now() { return env.now ?? Date.now(); } },
@@ -1348,6 +1353,19 @@ test("播放上报：曲长短于 30 秒不计，正好 30 秒按半首计", asy
   await r.plugin.playEnded({ track: thirty, played: 15000 });
   assert.equal(r.requests.length, 1);
   assert.equal(playLog(r).json.time, 15);
+});
+
+test("播放上报：关闭上报开关后 nowPlaying 与 playEnded 均不上报", async () => {
+  const { r, track } = await signedIn();
+  r.env.settings.reportPlayback = "";
+  await r.plugin.nowPlaying({ track: track("15", 180000) });
+  await r.plugin.playEnded({ track: track("15", 180000), played: 120000 });
+  assert.equal(r.requests.length, 0);
+
+  r.env.settings.reportPlayback = "true";
+  await r.plugin.nowPlaying({ track: track("15", 180000) });
+  await r.plugin.playEnded({ track: track("15", 180000), played: 120000 });
+  assert.equal(r.requests.length, 2);
 });
 
 test("歌曲菜单可复制公开网页链接，不登录、不打开网页，也不请求网络", async () => {

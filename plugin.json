@@ -85,6 +85,13 @@
       "type": "boolean",
       "default": "",
       "help": "只显示原文歌词；当前歌曲需切换到其他歌曲再切回生效"
+    },
+    {
+      "key": "reportPlayback",
+      "label": "上报播放记录",
+      "type": "boolean",
+      "default": true,
+      "help": "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报"
     }
   ]
 }
