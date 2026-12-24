@@ -971,21 +971,111 @@ export async function browse({ page = "" }) {
   return { tabs: discoverTabs(active), ...body };
 }
 
-export async function stream({ id: value, quality = "high" }) {
-  const levels = { hires: "hires", lossless: "lossless", high: "exhigh", standard: "standard" };
-  const order = Object.keys(levels);
-  const setting = typeof host.setting === "function" ? host.setting("quality") : "";
-  // 插件设置优先于宿主的默认档位；空设置保留原来的跟随行为。
-  const selected = order.includes(setting) ? setting : order.includes(quality) ? quality : "high";
+const QUALITY_LEVELS = {
+  jymaster: "jymaster",
+  sky: "sky",
+  jyeffect: "jyeffect",
+  hires: "hires",
+  lossless: "lossless",
+  high: "exhigh",
+  standard: "standard",
+};
+const QUALITY_FALLBACK_ORDER = Object.keys(QUALITY_LEVELS);
+const QUALITY_DISPLAY_ORDER = ["standard", "high", "lossless", "hires", "jyeffect", "sky", "jymaster"];
+const QUALITY_DETAIL_FIELD = {
+  standard: "l",
+  high: "h",
+  lossless: "sq",
+  hires: "hr",
+  jyeffect: "je",
+  sky: "sk",
+  jymaster: "jm",
+};
+const QUALITY_RANK = {
+  none: 0,
+  standard: 1,
+  higher: 2,
+  exhigh: 2,
+  high: 2,
+  lossless: 3,
+  hires: 4,
+  jyeffect: 5,
+  sky: 6,
+  jymaster: 7,
+};
+
+function normalizeQualityId(level) {
+  const s = String(level || "").toLowerCase();
+  if (s === "exhigh" || s === "higher") return "high";
+  if (QUALITY_FALLBACK_ORDER.includes(s)) return s;
+  return s || "high";
+}
+
+export async function qualities({ id: value }) {
   const songId = id(value);
-  for (const candidate of order.slice(order.indexOf(selected))) {
-    const level = levels[candidate];
+  const fallbackAll = () => QUALITY_DISPLAY_ORDER.map((q) => ({ id: q, available: true }));
+  const [detailRes, privRes] = await Promise.allSettled([
+    api("/api/song/music/detail/get", { songId }, { persist: false }),
+    api("/api/v3/song/detail", { c: JSON.stringify([{ id: songId }]) }, { persist: false }),
+  ]);
+  const detail = detailRes.status === "fulfilled" ? detailRes.value?.data || null : null;
+  const priv = privRes.status === "fulfilled" ? privRes.value?.privileges?.[0] || null : null;
+  if (!detail && !priv) return fallbackAll();
+
+  const hasDetail = Boolean(detail && Object.values(QUALITY_DETAIL_FIELD).some((k) => detail[k]));
+  const plLevel = priv?.plLevel ? String(priv.plLevel).toLowerCase() : "";
+  const plRank = plLevel ? (QUALITY_RANK[plLevel] ?? 0) : null;
+  const maxBrLevel = priv?.maxBrLevel ? String(priv.maxBrLevel).toLowerCase() : "";
+  const maxRank = maxBrLevel ? (QUALITY_RANK[maxBrLevel] ?? 0) : null;
+
+  return QUALITY_DISPLAY_ORDER.map((qid) => {
+    const field = QUALITY_DETAIL_FIELD[qid];
+    const info = detail?.[field] || null;
+    const rank = QUALITY_RANK[qid];
+    const opt = { id: qid, available: true };
+    if (info) {
+      if (Number(info.br) > 0) opt.bitRate = Number(info.br);
+      if (Number(info.size) > 0) opt.size = Number(info.size);
+      if (Number(info.sr) > 0) opt.sampleRate = Number(info.sr);
+      if (qid === "hires" || qid === "jymaster") opt.bitDepth = 24;
+      opt.format = rank >= QUALITY_RANK.lossless ? "flac" : "mp3";
+    }
+    const absent = hasDetail ? !info : (maxRank !== null && rank > maxRank);
+    if (absent) {
+      opt.available = false;
+      opt.reason = t("暂无");
+      return opt;
+    }
+    if (plRank !== null && rank > plRank) {
+      opt.available = false;
+      opt.reason = rank >= QUALITY_RANK.jyeffect ? "SVIP" : "VIP";
+    }
+    return opt;
+  });
+}
+
+export async function stream({ id: value, quality }) {
+  const explicit = typeof quality === "string" ? quality.trim() : "";
+  const setting = typeof host.setting === "function" ? String(host.setting("quality") || "").trim() : "";
+  // 播放器传入的音质优先；仅当未传时才兼容旧版插件设置。
+  const selected = QUALITY_FALLBACK_ORDER.includes(explicit)
+    ? explicit
+    : QUALITY_FALLBACK_ORDER.includes(setting) ? setting : "high";
+  const songId = id(value);
+  for (const candidate of QUALITY_FALLBACK_ORDER.slice(QUALITY_FALLBACK_ORDER.indexOf(selected))) {
+    const level = QUALITY_LEVELS[candidate];
     const j = await api("/api/song/enhance/player/url/v1", { ids: JSON.stringify([songId]), level, encodeType: "flac" });
     const s = j.data?.[0];
     // 无完整音频时只向下尝试；登录失效、网络和验证错误由 api 原样报告。
     if (!s?.url || (s.freeTrialInfo && s.freeTrialInfo !== "null")) continue;
     if (!/^https?:\/\//i.test(s.url)) fail("unavailable", "网易云未返回有效的音频地址");
-    return { url: s.url.replace(/^http:\/\//i, "https://"), type: s.type || "mp3", quality: s.level || level, bitRate: s.br || 0, size: s.size || 0 };
+    return {
+      url: s.url.replace(/^http:\/\//i, "https://"),
+      type: s.type || "mp3",
+      quality: normalizeQualityId(s.level || level),
+      bitRate: s.br || 0,
+      size: s.size || 0,
+    };
   }
   fail("unavailable", hasSession() ? "此歌曲需要会员、单独购买，或当前地区无版权；不会以试听片段代替完整歌曲" : "此歌曲需要登录或相应会员权限，请先扫码登录网易云音乐");
 }

@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import test from "node:test";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const json = (x) => JSON.parse(JSON.stringify(x));
+
+async function runtime() {
+  const store = new Map();
+  const requests = [];
+  let payload;
+  const env = { status: 200, reply: null, settings: {} };
+  const context = vm.createContext({
+    URL, URLSearchParams, AbortSignal, console,
+    setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 1)),
+    host: {
+      setting: (k) => env.settings[k] ?? "",
+      t: (m) => m,
+      storage: { get: (k) => store.get(k), set: (k, v) => store.set(k, v), remove: (k) => store.delete(k) },
+      crypto: { md5: () => "fixture", aesEcbEncrypt: (_, text) => { payload = JSON.parse(text.split("-36cd479b6b5-")[1]); return "fixture"; } },
+      signInPrompt: () => {},
+    },
+    fetch: async (url) => {
+      const params = payload;
+      requests.push({ url, payload: params });
+      const body = env.reply ? env.reply(params, url) : { code: 200 };
+      return { ok: env.status === 200, status: env.status, headers: { getSetCookie: () => [] }, json: async () => body };
+    },
+  });
+  const modules = new Map();
+  function load(file) {
+    if (modules.has(file)) return modules.get(file);
+    const mod = new vm.SourceTextModule(readFileSync(file, "utf8"), { context, identifier: file });
+    modules.set(file, mod);
+    return mod;
+  }
+  const main = load(path.join(root, "index.js"));
+  await main.link((specifier, ref) => load(path.resolve(path.dirname(ref.identifier), specifier)));
+  await main.evaluate();
+  return { env, store, requests, plugin: main.namespace };
+}
+
+test("plugin.json declares 7 NetEase qualities and removes redundant settings.quality", () => {
+  const m = JSON.parse(readFileSync(path.join(root, "plugin.json"), "utf8"));
+  assert.deepEqual(m.qualities.map((q) => q.id), ["standard", "high", "lossless", "hires", "jyeffect", "sky", "jymaster"]);
+  assert.equal(m.qualities.find((q) => q.default)?.id, "high");
+  assert.equal((m.settings || []).some((s) => s.key === "quality"), false);
+});
+
+test("qualities() combines song music detail sizes with privileges and marks unavailable/VIP tiers", async () => {
+  const r = await runtime();
+  r.env.reply = (_payload, url) => {
+    if (url.endsWith("/eapi/song/music/detail/get")) {
+      return {
+        code: 200,
+        data: {
+          l: { br: 128000, size: 3200000, sr: 44100 },
+          h: { br: 320000, size: 8000000, sr: 44100 },
+          sq: { br: 960000, size: 31000000, sr: 44100 },
+          hr: { br: 1700000, size: 62000000, sr: 96000 },
+          jm: { br: 2400000, size: 95000000, sr: 192000 },
+        },
+      };
+    }
+    if (url.endsWith("/eapi/v3/song/detail")) {
+      return {
+        code: 200,
+        songs: [{ id: 42 }],
+        privileges: [{
+          id: 42,
+          fee: 1,
+          plLevel: "lossless",
+          maxBrLevel: "jymaster",
+          chargeInfoList: [
+            { rate: 128000, chargeType: 0 },
+            { rate: 320000, chargeType: 0 },
+            { rate: 999000, chargeType: 1 },
+            { rate: 1999000, chargeType: 1 },
+          ],
+        }],
+      };
+    }
+    throw new Error("unexpected url: " + url);
+  };
+
+  const list = json(await r.plugin.qualities({ id: "42" }));
+  const byId = Object.fromEntries(list.map((q) => [q.id, q]));
+  assert.equal(byId.standard.size, 3200000);
+  assert.equal(byId.standard.available, true);
+  assert.equal(byId.high.bitRate, 320000);
+  assert.equal(byId.high.available, true);
+  assert.equal(byId.lossless.size, 31000000);
+  assert.equal(byId.lossless.available, true);
+  assert.equal(byId.hires.sampleRate, 96000);
+  assert.equal(byId.hires.available, false);
+  assert.equal(byId.hires.reason, "VIP");
+  assert.equal(byId.jymaster.available, false);
+  assert.equal(byId.jymaster.reason, "SVIP");
+  assert.equal(byId.jyeffect.available, false);
+  assert.equal(byId.jyeffect.reason, "暂无");
+  assert.equal(byId.sky.available, false);
+  assert.equal(byId.sky.reason, "暂无");
+});
+
+test("qualities() falls back cleanly when APIs fail", async () => {
+  const r = await runtime();
+  r.env.status = 500;
+  const list = json(await r.plugin.qualities({ id: "42" }));
+  assert.deepEqual(list.map((q) => q.id), ["standard", "high", "lossless", "hires", "jyeffect", "sky", "jymaster"]);
+  assert.equal(list.every((q) => q.available === true), true);
+});
+
+test("stream() honors passed quality across all 7 tiers and normalizes returned quality ID", async () => {
+  const r = await runtime();
+  r.env.settings.quality = "standard"; // stale setting must not override explicit quality
+  r.env.reply = (p) => ({
+    code: 200,
+    data: [p.level === "exhigh" ? { url: "http://m.music.126.net/a.mp3", level: "exhigh", br: 320000, size: 8000000, type: "mp3" } : { url: "" }],
+  });
+  const st = json(await r.plugin.stream({ id: "42", quality: "jymaster" }));
+  assert.deepEqual(r.requests.map((x) => x.payload.level), ["jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh"]);
+  assert.equal(st.quality, "high");
+  assert.equal(st.url, "https://m.music.126.net/a.mp3");
+});

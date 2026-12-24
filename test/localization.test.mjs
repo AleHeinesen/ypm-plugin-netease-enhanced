@@ -24,6 +24,12 @@ for (const item of manifest.settings || []) {
   sourceKeys.add(item.label); if (item.help) sourceKeys.add(item.help);
   for (const option of item.options || []) sourceKeys.add(option.label);
 }
+for (const q of manifest.qualities || []) {
+  sourceKeys.add(q.label);
+  for (const field of [q.shortLabel, q.description]) {
+    if (field && /[\u3400-\u9fff]/.test(field)) sourceKeys.add(field);
+  }
+}
 
 async function runtime(language = "en") {
   const store = new Map();
@@ -342,29 +348,29 @@ test("README 互链、仓库安装地址和许可证一致", () => {
   assert.ok(readFileSync(path.join(root, "LICENSE"), "utf8").startsWith("MIT License"));
 });
 
-test("音质设置优先于播放器默认值，空设置跟随播放器", async () => {
-  const levels = { standard: "standard", high: "exhigh", lossless: "lossless", hires: "hires" };
-  for (const [selected, expected] of Object.entries(levels)) {
+test("播放器传入的音质优先，空值才兼容旧插件设置", async () => {
+  const levels = { standard: "standard", high: "exhigh", lossless: "lossless", hires: "hires", jyeffect: "jyeffect", sky: "sky", jymaster: "jymaster" };
+  for (const [selected, expectedLevel] of Object.entries(levels)) {
     const r = await runtime("zh-CN");
-    r.env.settings.quality = selected;
+    r.env.settings.quality = "standard";
     r.env.reply = (payload) => ({ code: 200, data: [{ url: "https://m.music.126.net/fixture", level: payload.level }] });
-    assert.equal((await r.plugin.stream({ id: "42", quality: "high" })).quality, expected);
-    assert.equal(r.requests[0].payload.level, expected);
+    assert.equal((await r.plugin.stream({ id: "42", quality: selected })).quality, selected);
+    assert.equal(r.requests[0].payload.level, expectedLevel);
   }
   for (const selected of ["", "invalid"]) {
-    const r = await runtime(); r.env.settings.quality = selected;
+    const r = await runtime(); r.env.settings.quality = "lossless";
     r.env.reply = (payload) => ({ code: 200, data: [{ url: "https://m.music.126.net/fixture", level: payload.level }] });
-    assert.equal((await r.plugin.stream({ id: "42", quality: "lossless" })).quality, "lossless");
+    assert.equal((await r.plugin.stream({ id: "42", quality: selected })).quality, "lossless");
   }
 });
 
 test("Hi-Res 无完整音频时按序降级，不返回试听，也不向上请求", async () => {
-  const r = await runtime("zh-CN"); r.env.settings.quality = "hires";
+  const r = await runtime("zh-CN");
   r.env.reply = (payload) => ({ code: 200, data: [payload.level === "exhigh" ? { url: "https://m.music.126.net/full", level: "exhigh" } : { url: "https://m.music.126.net/preview", freeTrialInfo: { start: 0 } }] });
-  assert.equal((await r.plugin.stream({ id: "42" })).quality, "exhigh");
+  assert.equal((await r.plugin.stream({ id: "42", quality: "hires" })).quality, "high");
   assert.deepEqual(r.requests.map(q => q.payload.level), ["hires", "lossless", "exhigh"]);
-  r.env.settings.quality = "standard"; r.requests.length = 0;
-  await assert.rejects(r.plugin.stream({ id: "42" }), e => e.code === "unavailable");
+  r.requests.length = 0;
+  await assert.rejects(r.plugin.stream({ id: "42", quality: "standard" }), e => e.code === "unavailable");
   assert.deepEqual(r.requests.map(q => q.payload.level), ["standard"]);
 });
 
