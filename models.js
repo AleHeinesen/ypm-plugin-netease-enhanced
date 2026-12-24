@@ -82,6 +82,7 @@ export function cloudTrack(x = {}) {
 export function comment(x = {}) {
   const user = x.user || {};
   const replied = Array.isArray(x.beReplied) ? x.beReplied[0] : null;
+  const floor = x.showFloorComment && typeof x.showFloorComment === "object" ? x.showFloorComment : null;
   const result = {
     id: sid(x.commentId),
     text: x.content || "",
@@ -89,6 +90,8 @@ export function comment(x = {}) {
     time: x.time || 0,
     likes: x.likedCount || 0,
     liked: Boolean(x.liked),
+    replyCount: Math.max(0, Number(floor?.replyCount) || 0),
+    location: String(x.ipLocation?.location || "").trim(),
   };
   if (replied) {
     result.replyTo = {
@@ -96,6 +99,10 @@ export function comment(x = {}) {
       user: { name: replied.user?.nickname || "" },
       text: replied.content || "",
     };
+  }
+  if (Array.isArray(floor?.comments) && floor.comments.length) {
+    result.replies = floor.comments.map(comment);
+    if (result.replyCount < result.replies.length) result.replyCount = result.replies.length;
   }
   return result;
 }

@@ -835,36 +835,57 @@ test("歌单详情保留添加时间，且读取歌单列表后喜欢的歌曲�
   assert.equal(r.requests.filter((q) => q.url.endsWith("/eapi/user/playlist")).length, 1);
 });
 
-test("歌曲评论按热门/最新返回并映射字段，分页参数与资源编号校验一致", async () => {
+test("歌曲评论按推荐/热门/最新返回并映射楼层回复数与游标分页", async () => {
   const r = await runtime("zh-CN");
-  const comment = (id, content, reply = false) => ({
+  const comment = (id, content, reply = false, replyCount = 0) => ({
     commentId: id,
     content,
     time: 1700000000000,
     likedCount: 3,
     liked: false,
+    ipLocation: { location: "广东" },
+    showFloorComment: replyCount ? { replyCount } : null,
     user: { userId: 9, nickname: "评论者", avatarUrl: "http://p1.music.126.net/a.jpg" },
     beReplied: reply ? [{ beRepliedCommentId: 77, content: "被回复内容", user: { nickname: "楼主" } }] : [],
   });
   r.env.reply = (p, url) => {
-    assert.equal(url.endsWith("/eapi/v1/resource/comments/R_SO_4_42"), true);
-    assert.equal(p.rid, "42");
-    assert.equal(p.limit, 20);
-    return {
-      code: 200,
-      total: 4,
-      more: true,
-      hotComments: [comment(1, "热门评论")],
-      comments: [comment(2, "最新一", true), comment(3, "最新二")],
-    };
+    if (url.endsWith("/eapi/v2/resource/comments")) {
+      assert.equal(p.threadId, "R_SO_4_42");
+      assert.equal(p.pageSize, 20);
+      if (p.sortType === 1) return { code: 200, data: { totalCount: 4, hasMore: true, cursor: "rec-2", comments: [comment(10, "推荐评论", false, 12)] } };
+      if (p.sortType === 2) return { code: 200, data: { totalCount: 4, hasMore: true, cursor: "normalHot#2", comments: [comment(1, "热门评论", false, 352)] } };
+      return { code: 200, data: { totalCount: 4, hasMore: true, cursor: "1700000000000", comments: [comment(2, "最新一", true), comment(3, "最新二")] } };
+    }
+    if (url.endsWith("/eapi/resource/comment/floor/get")) {
+      assert.equal(p.threadId, "R_SO_4_42");
+      assert.equal(p.parentCommentId, 1);
+      return {
+        code: 200,
+        data: {
+          totalCount: 352,
+          hasMore: true,
+          time: 1699999999000,
+          comments: [comment(99, "楼层回复", true)],
+        },
+      };
+    }
+    throw new Error(`unexpected url: ${url}`);
   };
+
+  const rec = await r.plugin.comments({ id: "42", sort: "recommend" });
+  assert.equal(rec.comments.map((c) => c.text).join(","), "推荐评论");
+  assert.equal(rec.comments[0].replyCount, 12);
+  assert.equal(rec.comments[0].location, "广东");
+  assert.deepEqual([...rec.sorts], ["recommend", "hot", "new"]);
 
   const hot = await r.plugin.comments({ id: "42", sort: "hot" });
   assert.equal(hot.comments.map((c) => c.text).join(","), "热门评论");
-  assert.equal(hot.more, false);
+  assert.equal(hot.comments[0].replyCount, 352);
+  assert.equal(hot.more, true);
+  assert.equal(hot.cursor, "normalHot#2");
   assert.equal(hot.total, 4);
 
-  const newest = await r.plugin.comments({ id: "42", sort: "new", offset: 20 });
+  const newest = await r.plugin.comments({ id: "42", sort: "new", offset: 20, cursor: "1700000000000" });
   assert.equal(newest.comments.map((c) => c.text).join(","), "最新一,最新二");
   assert.equal(newest.more, true);
   assert.equal(newest.total, 4);
@@ -878,7 +899,16 @@ test("歌曲评论按热门/最新返回并映射字段，分页参数与资源�
   assert.equal(newest.comments[0].replyTo.user.name, "楼主");
   assert.equal(newest.comments[0].replyTo.text, "被回复内容");
   assert.equal("replyTo" in newest.comments[1], false);
-  assert.equal(r.requests.at(-1).payload.offset, 20);
+  assert.equal(r.requests.at(-1).payload.pageNo, 2);
+  assert.equal(r.requests.at(-1).payload.cursor, "1700000000000");
+
+  const floor = await r.plugin.commentReplies({ id: "42", commentId: "1" });
+  assert.equal(floor.total, 352);
+  assert.equal(floor.more, true);
+  assert.equal(floor.cursor, "1699999999000");
+  assert.equal(floor.comments[0].text, "楼层回复");
+  assert.equal(floor.comments[0].replyTo.user.name, "楼主");
+
   await assert.rejects(r.plugin.comments({ id: "abc" }), (e) => e.code === "unavailable");
 });
 
@@ -1372,7 +1402,7 @@ test("trackStats 并发获取单曲红心数与评论总数", async () => {
   const r = await runtime("zh-CN");
   r.env.reply = (_, url) => {
     if (url.includes("/song/red/count")) return { code: 200, data: { count: 6843436, countDesc: "100w+" } };
-    if (url.includes("/resource/comments/R_SO_4_186016")) return { code: 200, total: 2954321, comments: [] };
+    if (url.includes("/v2/resource/comments")) return { code: 200, data: { totalCount: 2954321, comments: [] } };
     return { code: 200 };
   };
   const stats = await r.plugin.trackStats({ id: "186016" });

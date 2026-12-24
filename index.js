@@ -1232,17 +1232,53 @@ export async function lyrics({ id: value }) {
   return result;
 }
 
-// 歌曲评论：热门评论取接口返回的 hotComments 精选列表，最新评论按 offset 分页。
-export async function comments({ id: value, sort = "new", offset = 0 }) {
+// 歌曲评论：走官方新版 /api/v2/resource/comments，支持推荐（1）/最热精彩评论（2）/最新（3）
+// 及完整游标分页，返回每条主评论的楼层回复数（showFloorComment.replyCount）。
+const COMMENT_SORTS = ["recommend", "hot", "new"];
+
+export async function comments({ id: value, sort = "hot", offset = 0, cursor = "" }) {
   const songId = id(value);
   const start = offsetOf(offset);
-  const hot = sort === "hot";
-  const j = await api(`/api/v1/resource/comments/R_SO_4_${songId}`, { rid: songId, limit: COMMENT_PAGE, offset: start });
-  const list = hot ? j.hotComments : j.comments;
+  const pageNo = Math.floor(start / COMMENT_PAGE) + 1;
+  const sortType = sort === "recommend" ? 1 : sort === "new" ? 3 : 2;
+  const payload = {
+    threadId: `R_SO_4_${songId}`,
+    pageNo,
+    pageSize: COMMENT_PAGE,
+    sortType,
+    showInner: true,
+  };
+  if (pageNo > 1 && cursor) payload.cursor = String(cursor);
+  const j = await api("/api/v2/resource/comments", payload);
+  const data = j.data || {};
+  const list = Array.isArray(data.comments) ? data.comments : [];
   return {
-    comments: (Array.isArray(list) ? list : []).map(model.comment),
-    total: Number(j.total) || 0,
-    more: hot ? false : Boolean(j.more),
+    comments: list.map(model.comment),
+    total: Number(data.totalCount) || 0,
+    more: Boolean(data.hasMore) && list.length > 0,
+    cursor: data.cursor !== undefined && data.cursor !== null ? String(data.cursor) : "",
+    sorts: COMMENT_SORTS,
+  };
+}
+
+// 楼层回复：展开某条评论下的所有回复与回复的回复（beReplied），按 time 游标分页。
+export async function commentReplies({ id: value, commentId, cursor = "" }) {
+  const songId = id(value);
+  const parentId = id(commentId);
+  const timeVal = cursor && /^-?\d+$/.test(String(cursor)) ? Number(cursor) : -1;
+  const j = await api("/api/resource/comment/floor/get", {
+    parentCommentId: Number(parentId) || parentId,
+    threadId: `R_SO_4_${songId}`,
+    time: timeVal,
+    limit: COMMENT_PAGE,
+  });
+  const data = j.data || {};
+  const list = Array.isArray(data.comments) ? data.comments : [];
+  return {
+    comments: list.map(model.comment),
+    total: Number(data.totalCount) || list.length,
+    more: Boolean(data.hasMore) && list.length > 0,
+    cursor: data.time !== undefined && data.time !== null ? String(data.time) : "",
   };
 }
 
@@ -1251,11 +1287,11 @@ export async function trackStats({ id: value }) {
   const songId = id(value);
   const [red, cmt] = await Promise.all([
     api("/api/song/red/count", { songId }).catch(() => null),
-    api(`/api/v1/resource/comments/R_SO_4_${songId}`, { rid: songId, limit: 1, offset: 0 }).catch(() => null),
+    api("/api/v2/resource/comments", { threadId: `R_SO_4_${songId}`, pageNo: 1, pageSize: 1, sortType: 2 }).catch(() => null),
   ]);
   return {
     likes: Math.max(0, Number(red?.data?.count) || 0),
-    comments: Math.max(0, Number(cmt?.total) || 0),
+    comments: Math.max(0, Number(cmt?.data?.totalCount) || 0),
   };
 }
 
