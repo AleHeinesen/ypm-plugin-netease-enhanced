@@ -1027,6 +1027,16 @@ export async function qualities({ id: value }) {
   const plRank = plLevel ? (QUALITY_RANK[plLevel] ?? 0) : null;
   const maxBrLevel = priv?.maxBrLevel ? String(priv.maxBrLevel).toLowerCase() : "";
   const maxRank = maxBrLevel ? (QUALITY_RANK[maxBrLevel] ?? 0) : null;
+  const fee = Number(priv?.fee || 0);
+  const chargeList = Array.isArray(priv?.chargeInfoList) ? priv.chargeInfoList : [];
+  const tierRateHint = { standard: 128000, high: 320000, lossless: 999000, hires: 1999000 };
+  const chargeFor = (qid, br) => {
+    const target = br || tierRateHint[qid] || 0;
+    if (!target || !chargeList.length) return null;
+    return chargeList.find((c) => Number(c?.rate || 0) === target)
+      || chargeList.find((c) => Number(c?.rate || 0) >= target)
+      || null;
+  };
 
   return QUALITY_DISPLAY_ORDER.map((qid) => {
     const field = QUALITY_DETAIL_FIELD[qid];
@@ -1048,7 +1058,17 @@ export async function qualities({ id: value }) {
     }
     if (plRank !== null && rank > plRank) {
       opt.available = false;
-      opt.reason = rank >= QUALITY_RANK.jyeffect ? "SVIP" : "VIP";
+      if (fee === 4) {
+        opt.reason = t("付费");
+      } else {
+        const ch = chargeFor(qid, opt.bitRate);
+        const msg = String(ch?.chargeMessage || "");
+        if (/svip/i.test(msg) || rank >= QUALITY_RANK.jyeffect) {
+          opt.reason = "SVIP";
+        } else {
+          opt.reason = "VIP";
+        }
+      }
     }
     return opt;
   });

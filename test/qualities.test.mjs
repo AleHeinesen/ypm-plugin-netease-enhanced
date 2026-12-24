@@ -105,6 +105,85 @@ test("qualities() combines song music detail sizes with privileges and marks una
   assert.equal(byId.sky.reason, "暂无");
 });
 
+test("qualities() respects priv.fee=4 (paid album) and chargeInfoList", async () => {
+  const r = await runtime();
+  r.env.reply = (_payload, url) => {
+    if (url.endsWith("/eapi/song/music/detail/get")) {
+      return {
+        code: 200,
+        data: {
+          l: { br: 128000, size: 3200000, sr: 44100 },
+          h: { br: 320000, size: 8000000, sr: 44100 },
+          sq: { br: 960000, size: 31000000, sr: 44100 },
+          hr: { br: 1700000, size: 62000000, sr: 96000 },
+        },
+      };
+    }
+    if (url.endsWith("/eapi/v3/song/detail")) {
+      return {
+        code: 200,
+        songs: [{ id: 99 }],
+        privileges: [{
+          id: 99,
+          fee: 4,
+          plLevel: "none",
+          maxBrLevel: "hires",
+          chargeInfoList: [
+            { rate: 128000, chargeType: 1 },
+            { rate: 320000, chargeType: 1 },
+            { rate: 999000, chargeType: 1 },
+            { rate: 1999000, chargeType: 1 },
+          ],
+        }],
+      };
+    }
+    throw new Error("unexpected url: " + url);
+  };
+
+  const list = json(await r.plugin.qualities({ id: "99" }));
+  const byId = Object.fromEntries(list.map((q) => [q.id, q]));
+  assert.equal(byId.standard.available, false);
+  assert.equal(byId.standard.reason, "付费");
+  assert.equal(byId.high.reason, "付费");
+
+  // SVIP chargeType via chargeInfoList on hires when account is standard VIP (plLevel = lossless)
+  r.env.reply = (_payload, url) => {
+    if (url.endsWith("/eapi/song/music/detail/get")) {
+      return {
+        code: 200,
+        data: {
+          l: { br: 128000, size: 3200000, sr: 44100 },
+          sq: { br: 960000, size: 31000000, sr: 44100 },
+          hr: { br: 1700000, size: 62000000, sr: 96000 },
+        },
+      };
+    }
+    if (url.endsWith("/eapi/v3/song/detail")) {
+      return {
+        code: 200,
+        songs: [{ id: 100 }],
+        privileges: [{
+          id: 100,
+          fee: 1,
+          plLevel: "lossless",
+          maxBrLevel: "hires",
+          chargeInfoList: [
+            { rate: 128000, chargeType: 0 },
+            { rate: 999000, chargeType: 1 },
+            { rate: 1999000, chargeType: 1, chargeMessage: "SVIP专享" },
+          ],
+        }],
+      };
+    }
+    throw new Error("unexpected url: " + url);
+  };
+  const list2 = json(await r.plugin.qualities({ id: "100" }));
+  const byId2 = Object.fromEntries(list2.map((q) => [q.id, q]));
+  assert.equal(byId2.lossless.available, true);
+  assert.equal(byId2.hires.available, false);
+  assert.equal(byId2.hires.reason, "SVIP");
+});
+
 test("qualities() falls back cleanly when APIs fail", async () => {
   const r = await runtime();
   r.env.status = 500;
