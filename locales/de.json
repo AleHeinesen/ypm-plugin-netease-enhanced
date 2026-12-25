@@ -130,5 +130,12 @@
   "暂无": "N/V",
   "付费": "Kostenpflichtig",
   "上报播放记录": "Wiedergabeverlauf melden",
-  "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报": "Meldet Hördaten an NetEase (für Verlauf, Charts und Empfehlungen); deaktivieren, um nichts zu melden"
+  "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报": "Meldet Hördaten an NetEase (für Verlauf, Charts und Empfehlungen); deaktivieren, um nichts zu melden",
+  "歌单名称不能为空": "Der Playlist-Name darf nicht leer sein",
+  "歌单创建失败，请稍后重试": "Playlist konnte nicht erstellt werden. Bitte später erneut versuchen",
+  "歌单曲目位置无效": "Ungültige Titelposition in der Playlist",
+  "这个歌单不支持排序": "Diese Playlist kann nicht neu geordnet werden",
+  "网易云曲库未找到该歌曲，无法添加到歌单": "Titel im NetEase-Katalog nicht gefunden; kann nicht zur Playlist hinzugefügt werden",
+  "评论内容不能为空": "Der Kommentar darf nicht leer sein",
+  "无效的评论编号": "Ungültige Kommentar-ID"
 }

@@ -130,5 +130,12 @@
   "暂无": "No disp.",
   "付费": "De pago",
   "上报播放记录": "Enviar historial de reproducción",
-  "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报": "Envía tu historial a NetEase (actualiza recientes, rankings y recomendaciones); desactívalo para no enviar nada"
+  "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报": "Envía tu historial a NetEase (actualiza recientes, rankings y recomendaciones); desactívalo para no enviar nada",
+  "歌单名称不能为空": "El nombre de la lista no puede estar vacío",
+  "歌单创建失败，请稍后重试": "No se pudo crear la lista. Inténtalo más tarde",
+  "歌单曲目位置无效": "Posición de pista no válida en la lista",
+  "这个歌单不支持排序": "Esta lista no se puede reordenar",
+  "网易云曲库未找到该歌曲，无法添加到歌单": "No se encontró la canción en el catálogo de NetEase; no se puede añadir a la lista",
+  "评论内容不能为空": "El comentario no puede estar vacío",
+  "无效的评论编号": "ID de comentario no válido"
 }

@@ -273,3 +273,91 @@ test("artistSongs() supports hot/time sorting and pagination; artist() paginates
   const latest = json(await r.plugin.artistSongs({ id: "6452", sort: "time", offset: 50, limit: 50 }));
   assert.equal(latest.tracks[0].name, "最新-50");
 });
+
+test("addToPlaylist matches externalTracks by catalog ID (Strategy 1 only) and fails when absent", async () => {
+  const r = await runtime();
+  r.store.set("cookies", { MUSIC_U: "sess" });
+  r.store.set("account", { id: "42" });
+  r.env.reply = (payload, url) => {
+    if (url.endsWith("/eapi/cloudsearch/pc")) {
+      if (String(payload.s).includes("晴天")) {
+        return {
+          code: 200,
+          result: {
+            songCount: 1,
+            songs: [{
+              id: 186016,
+              name: "晴天",
+              ar: [{ id: 6452, name: "周杰伦" }],
+              al: { id: 18905, name: "叶惠美" },
+              dt: 269000,
+              privilege: { st: -200 },
+            }],
+          },
+        };
+      }
+      return { code: 200, result: { songCount: 0, songs: [] } };
+    }
+    if (url.endsWith("/eapi/playlist/manipulate/tracks")) {
+      return { code: 200 };
+    }
+    throw new Error("unexpected url: " + url);
+  };
+
+  // Even when the matched NetEase track is grey/unavailable (st=-200), Strategy 1 adds its real catalog ID.
+  await r.plugin.addToPlaylist({
+    id: "7",
+    trackIds: [],
+    externalTracks: [{ source: "kugou-lite", id: "kg1", name: "晴天", artists: ["周杰伦"], album: "叶惠美", duration: 269000 }],
+  });
+  const addReq = r.requests.find((x) => x.url.endsWith("/eapi/playlist/manipulate/tracks"));
+  assert.ok(addReq);
+  assert.equal(addReq.payload.trackIds, '["186016"]');
+
+  // When absent from NetEase catalog, Strategy 1 refuses instead of writing a local sidecar.
+  await assert.rejects(
+    r.plugin.addToPlaylist({
+      id: "7",
+      trackIds: [],
+      externalTracks: [{ source: "kugou-lite", id: "kg2", name: "仅酷狗独占曲目XYZ", artists: ["不存在歌手"], duration: 200000 }],
+    }),
+    { code: "unavailable" },
+  );
+});
+
+test("playlist CRUD, movePlaylistTrack, followArtist, comments write, and similar ops work", async () => {
+  const r = await runtime();
+  r.store.set("cookies", { MUSIC_U: "sess" });
+  r.store.set("account", { id: "42" });
+  r.env.reply = (payload, url) => {
+    if (url.endsWith("/eapi/playlist/create")) return { code: 200, playlist: { id: 88, name: payload.name, creator: { userId: 42 } } };
+    if (url.endsWith("/eapi/playlist/update/name")) return { code: 200 };
+    if (url.endsWith("/eapi/playlist/remove")) return { code: 200 };
+    if (url.endsWith("/eapi/playlist/subscribe")) return { code: 200 };
+    if (url.endsWith("/eapi/v6/playlist/detail")) {
+      return { code: 200, playlist: { id: 88, name: "自建", creator: { userId: 42 }, specialType: 0, trackIds: [{ id: 1 }, { id: 2 }, { id: 3 }] } };
+    }
+    if (url.endsWith("/eapi/playlist/manipulate/tracks")) return { code: 200 };
+    if (url.endsWith("/eapi/artist/sub")) return { code: 200 };
+    if (url.endsWith("/eapi/resource/comments/add")) return { code: 200, comment: { commentId: 777, content: payload.content, user: { userId: 42, nickname: "Me" } } };
+    if (url.endsWith("/eapi/v1/comment/like")) return { code: 200 };
+    if (url.endsWith("/eapi/v1/discovery/simiSong")) return { code: 200, songs: [{ id: 55, name: "相似曲", ar: [], al: {}, dt: 180000 }] };
+    throw new Error("unexpected url: " + url);
+  };
+
+  const created = json(await r.plugin.createPlaylist({ name: "新歌单" }));
+  assert.equal(created.id, "88");
+  await r.plugin.renamePlaylist({ id: "88", name: "改名歌单" });
+  await r.plugin.savePlaylist({ id: "99", on: true });
+  await r.plugin.movePlaylistTrack({ id: "88", from: 0, to: 2 });
+  const moveReq = r.requests.find((x) => x.url.endsWith("/eapi/playlist/manipulate/tracks"));
+  assert.equal(moveReq.payload.op, "update");
+  assert.equal(moveReq.payload.trackIds, '["2","3","1"]');
+  await r.plugin.deletePlaylist({ id: "88" });
+  await r.plugin.followArtist({ id: "6452", on: true });
+  const posted = json(await r.plugin.postComment({ id: "186016", text: "好听" }));
+  assert.equal(posted.id, "777");
+  await r.plugin.likeComment({ id: "186016", commentId: "777", on: true });
+  const sim = json(await r.plugin.similar({ id: "186016" }));
+  assert.equal(sim[0].id, "55");
+});

@@ -130,5 +130,12 @@
   "暂无": "N/A",
   "付费": "Paid",
   "上报播放记录": "Report playback history",
-  "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报": "Report listening history to NetEase (updates recently played, listening charts, and recommendations); disable to stop all reporting"
+  "开启后将收听记录上报到网易云（计入最近播放、听歌排行与推荐系统）；关闭后完全不上报": "Report listening history to NetEase (updates recently played, listening charts, and recommendations); disable to stop all reporting",
+  "歌单名称不能为空": "Playlist name cannot be empty",
+  "歌单创建失败，请稍后重试": "Failed to create playlist. Try again later",
+  "歌单曲目位置无效": "Invalid playlist track position",
+  "这个歌单不支持排序": "This playlist cannot be reordered",
+  "网易云曲库未找到该歌曲，无法添加到歌单": "Track not found in the NetEase catalog; cannot add to playlist",
+  "评论内容不能为空": "Comment cannot be empty",
+  "无效的评论编号": "Invalid comment ID"
 }

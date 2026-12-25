@@ -186,9 +186,10 @@ export async function album({ id: value }) {
 
 export async function artist({ id: value }) {
   const artistId = id(value);
-  const [j, firstAlbums] = await Promise.all([
+  const [j, firstAlbums, simi] = await Promise.all([
     api(`/api/v1/artist/${artistId}`),
     api(`/api/artist/albums/${artistId}`, { limit: 100, offset: 0, total: true }),
+    api("/api/discovery/simiArtist", { artistid: artistId }, { timeoutMs: 5000 }).catch(() => ({})),
   ]);
   const albums = (firstAlbums.hotAlbums || []).map(model.album);
   let more = Boolean(firstAlbums.more) && albums.length > 0;
@@ -209,7 +210,12 @@ export async function artist({ id: value }) {
       break;
     }
   }
-  return { artist: withImages(model.artist(j.artist)), tracks: (j.hotSongs || []).map((x) => model.track(x)), albums, related: [] };
+  return {
+    artist: withImages(model.artist(j.artist)),
+    tracks: (j.hotSongs || []).map((x) => model.track(x)),
+    albums,
+    related: (simi.artists || []).map(model.artist),
+  };
 }
 
 export async function artistSongs({ id: value, sort = "hot", offset = 0, limit = 50 }) {
@@ -292,11 +298,145 @@ export async function playlists() {
   fail("unsupported", "账号歌单数量超过插件当前支持范围");
 }
 
-export async function addToPlaylist({ id: value, trackIds = [] }) {
+export async function createPlaylist({ name } = {}) {
+  const user = requireAccount();
+  const title = String(name || "").trim();
+  if (!title) fail("unavailable", "歌单名称不能为空");
+  const r = await api("/api/playlist/create", { name: title, privacy: 0, type: "NORMAL" });
+  if (!r.playlist) fail("unavailable", "歌单创建失败，请稍后重试");
+  return { ...model.playlist(r.playlist, user.id), mine: true, saved: false, fixed: false };
+}
+
+export async function renamePlaylist({ id: value, name }) {
+  requireAccount();
+  const title = String(name || "").trim();
+  if (!title) fail("unavailable", "歌单名称不能为空");
+  await api("/api/playlist/update/name", { id: id(value), name: title });
+}
+
+export async function deletePlaylist({ id: value }) {
+  requireAccount();
+  await api("/api/playlist/remove", { ids: `[${id(value)}]` });
+}
+
+export async function savePlaylist({ id: value, on }) {
+  requireAccount();
+  await api(`/api/playlist/${on ? "subscribe" : "unsubscribe"}`, { id: id(value) });
+}
+
+export async function movePlaylistTrack({ id: value, from, to } = {}) {
+  const user = requireAccount();
+  const playlistId = id(value);
+  if (![from, to].every((pos) => Number.isInteger(pos) && pos >= 0)) {
+    fail("failed", "歌单曲目位置无效");
+  }
+  if (from === to) return;
+  const r = await api("/api/v6/playlist/detail", { id: playlistId, n: 0, s: 8 });
+  const p = r.playlist;
+  if (!p) fail("unavailable", "歌单不存在，或没有访问权限");
+  const info = model.playlist(p, user.id);
+  if (!info.mine || info.fixed) fail("unsupported", "这个歌单不支持排序");
+  const ids = (p.trackIds || []).map((x) => String(x.id));
+  if (ids.length > 10000) fail("unsupported", "该歌单超过一万首，暂不支持一次载入，请拆分后再打开");
+  if (from >= ids.length || to >= ids.length) fail("failed", "歌单曲目位置无效");
+  const [moved] = ids.splice(from, 1);
+  ids.splice(to, 0, moved);
+  await api("/api/playlist/manipulate/tracks", { pid: playlistId, trackIds: JSON.stringify(ids), op: "update" });
+}
+
+export async function followArtist({ id: value, on }) {
+  requireAccount();
+  const artistId = id(value);
+  await api(`/api/artist/${on ? "sub" : "unsub"}`, { artistId, artistIds: `[${artistId}]` });
+}
+
+function normMatchText(s) {
+  return String(s || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s\-_.,'"`~!?@#$%^&*()（）\[\]【】《》<>:：;；/\\|、，。！？·+]/g, "");
+}
+
+function stripTitleQualifiers(s) {
+  return String(s || "")
+    .replace(/\s*[\(\[（【][^)\]）】]*(?:feat\.?|ft\.?|remaster|version|ver\.?|live|伴奏|纯音乐|inst\.?)[^)\]）】]*[\)\]）】]/gi, "")
+    .trim();
+}
+
+async function matchExternalTrackId(ext) {
+  if (!ext || typeof ext !== "object") return "";
+  if (ext.source === "netease" && /^\d+$/.test(String(ext.id || ""))) return String(ext.id);
+  const title = String(ext.name || "").trim();
+  if (!title) return "";
+  const artists = (Array.isArray(ext.artists) ? ext.artists : []).map((a) => String(a || "").trim()).filter(Boolean);
+  const durMs = Number(ext.duration) || 0;
+  const queries = [];
+  if (artists[0]) queries.push(`${title} ${artists[0]}`);
+  queries.push(title);
+  const targetTitle = normMatchText(title);
+  const targetCore = normMatchText(stripTitleQualifiers(title));
+  const targetArtists = artists.map(normMatchText).filter(Boolean);
+  const targetAlbum = normMatchText(ext.album);
+  const seen = new Set();
+  let bestId = "";
+  let bestScore = -1;
+
+  for (const q of queries) {
+    if (!q || seen.has(q)) continue;
+    seen.add(q);
+    let res;
+    try { res = await search({ query: q, kind: "tracks", offset: 0 }); } catch (_) { continue; }
+    for (const cand of res?.tracks || []) {
+      if (!cand?.id || !/^\d+$/.test(String(cand.id))) continue;
+      const candTitle = normMatchText(cand.name);
+      const candCore = normMatchText(stripTitleQualifiers(cand.name));
+      if (!candTitle) continue;
+      const titleExact = candTitle === targetTitle || (targetCore && candCore === targetCore);
+      const titleContains = candTitle.includes(targetTitle) || targetTitle.includes(candTitle);
+      if (!titleExact && !titleContains) continue;
+      const candArtists = (cand.artists || []).map((a) => normMatchText(a.name)).filter(Boolean);
+      const artistHit = targetArtists.some((ta) => candArtists.some((ca) => ca === ta || ca.includes(ta) || ta.includes(ca)));
+      const candAlbum = normMatchText(cand.album?.name);
+      const albumHit = Boolean(targetAlbum && candAlbum && (candAlbum === targetAlbum || candAlbum.includes(targetAlbum) || targetAlbum.includes(candAlbum)));
+      const diffMs = durMs > 0 && cand.duration > 0 ? Math.abs(cand.duration - durMs) : -1;
+      const maxDiff = Math.max(4000, durMs * 0.03);
+      if (!artistHit && !albumHit) {
+        if (!titleExact || diffMs < 0 || diffMs > 4000) continue;
+      } else if (diffMs > maxDiff && !(titleExact && artistHit && diffMs <= 8000)) {
+        continue;
+      }
+      let score = 0;
+      if (titleExact) score += 100;
+      else score += 40;
+      if (artistHit) score += 80;
+      if (albumHit) score += 30;
+      if (diffMs >= 0) score += Math.max(0, 20 - Math.round(diffMs / 250));
+      if (!cand.unavailable) score += 5;
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = String(cand.id);
+      }
+    }
+    if (bestScore >= 180) break;
+  }
+  return bestId;
+}
+
+export async function addToPlaylist({ id: value, trackIds = [], externalTracks = [] }) {
   requireAccount();
   const playlistId = id(value);
-  const tracks = [...new Set(trackIds.map(id))];
-  if (!tracks.length) return;
+  const resolved = [];
+  for (const rawId of Array.isArray(trackIds) ? trackIds : []) resolved.push(id(rawId));
+  const exts = Array.isArray(externalTracks) ? externalTracks : [];
+  for (const ext of exts) {
+    const matched = await matchExternalTrackId(ext);
+    if (matched) resolved.push(matched);
+  }
+  const tracks = [...new Set(resolved)];
+  if (!tracks.length) {
+    if (exts.length) fail("unavailable", "网易云曲库未找到该歌曲，无法添加到歌单");
+    return;
+  }
   await api("/api/playlist/manipulate/tracks", {
     op: "add",
     pid: playlistId,
@@ -1344,6 +1484,32 @@ export async function albumComments({ id: value, sort = "hot", offset = 0, curso
 
 export async function albumCommentReplies({ id: value, commentId, cursor = "" }) {
   return resourceCommentReplies(`R_AL_3_${id(value)}`, { commentId, cursor });
+}
+
+export async function postComment({ id: value, text, replyTo } = {}) {
+  requireAccount();
+  const songId = id(value);
+  const content = String(text ?? "").trim();
+  if (!content) fail("unavailable", "评论内容不能为空");
+  const threadId = `R_SO_4_${songId}`;
+  const r = replyTo
+    ? await api("/api/resource/comments/reply", { threadId, content, commentId: String(replyTo) })
+    : await api("/api/resource/comments/add", { threadId, content });
+  return r.comment ? model.comment(r.comment) : null;
+}
+
+export async function likeComment({ id: value, commentId, on } = {}) {
+  requireAccount();
+  const songId = id(value);
+  const cid = String(commentId ?? "").trim();
+  if (!cid) fail("unavailable", "无效的评论编号");
+  await api(`/api/v1/comment/${on ? "like" : "unlike"}`, { threadId: `R_SO_4_${songId}`, commentId: cid });
+}
+
+export async function similar({ id: value } = {}) {
+  const songId = id(value);
+  const r = await api("/api/v1/discovery/simiSong", { songid: songId, limit: 50, offset: 0 });
+  return (r.songs || []).map((x) => model.track(x)).filter(Boolean);
 }
 
 // 单曲红心收藏数与评论总数，供正在播放页轻量展示；任一接口失败不影响另一项。
