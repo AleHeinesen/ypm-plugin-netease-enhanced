@@ -354,13 +354,19 @@ test("README 互链、仓库安装地址和许可证一致", () => {
 });
 
 test("播放器传入的音质优先，空值才兼容旧插件设置", async () => {
-  const levels = { standard: "standard", high: "exhigh", lossless: "lossless", hires: "hires", jyeffect: "jyeffect", sky: "sky", jymaster: "jymaster" };
+  const levels = { standard: "standard", high: "exhigh", lossless: "lossless", hires: "hires" };
   for (const [selected, expectedLevel] of Object.entries(levels)) {
     const r = await runtime("zh-CN");
     r.env.settings.quality = "standard";
     r.env.reply = (payload) => ({ code: 200, data: [{ url: "https://m.music.126.net/fixture", level: payload.level }] });
     assert.equal((await r.plugin.stream({ id: "42", quality: selected })).quality, selected);
     assert.equal(r.requests[0].payload.level, expectedLevel);
+  }
+  for (const legacy of ["jyeffect", "sky", "jymaster"]) {
+    const r = await runtime("zh-CN");
+    r.env.reply = (payload) => ({ code: 200, data: [{ url: "https://m.music.126.net/fixture", level: payload.level }] });
+    assert.equal((await r.plugin.stream({ id: "42", quality: legacy })).quality, "hires");
+    assert.equal(r.requests[0].payload.level, "hires");
   }
   for (const selected of ["", "invalid"]) {
     const r = await runtime(); r.env.settings.quality = "lossless";

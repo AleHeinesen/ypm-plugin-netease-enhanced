@@ -43,14 +43,14 @@ async function runtime() {
   return { env, store, requests, plugin: main.namespace };
 }
 
-test("plugin.json declares 7 NetEase qualities and removes redundant settings.quality", () => {
+test("plugin.json declares 4 original NetEase qualities up to Hi-Res and removes redundant settings.quality", () => {
   const m = JSON.parse(readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.deepEqual(m.qualities.map((q) => q.id), ["standard", "high", "lossless", "hires", "jyeffect", "sky", "jymaster"]);
+  assert.deepEqual(m.qualities.map((q) => q.id), ["standard", "high", "lossless", "hires"]);
   assert.equal(m.qualities.find((q) => q.default)?.id, "high");
   assert.equal((m.settings || []).some((s) => s.key === "quality"), false);
 });
 
-test("qualities() combines song music detail sizes with privileges and marks unavailable/VIP tiers", async () => {
+test("qualities() combines song music detail sizes with privileges and excludes platform-processed tiers", async () => {
   const r = await runtime();
   r.env.reply = (_payload, url) => {
     if (url.endsWith("/eapi/song/music/detail/get")) {
@@ -87,6 +87,7 @@ test("qualities() combines song music detail sizes with privileges and marks una
   };
 
   const list = json(await r.plugin.qualities({ id: "42" }));
+  assert.deepEqual(list.map((q) => q.id), ["standard", "high", "lossless", "hires"]);
   const byId = Object.fromEntries(list.map((q) => [q.id, q]));
   assert.equal(byId.standard.size, 3200000);
   assert.equal(byId.standard.available, true);
@@ -99,14 +100,37 @@ test("qualities() combines song music detail sizes with privileges and marks una
   assert.equal(byId.hires.format, "flac");
   assert.equal(byId.hires.available, false);
   assert.equal(byId.hires.reason, "VIP");
-  assert.equal(byId.jymaster.bitDepth, undefined);
-  assert.equal(byId.jymaster.format, undefined);
-  assert.equal(byId.jymaster.available, false);
-  assert.equal(byId.jymaster.reason, "SVIP");
-  assert.equal(byId.jyeffect.available, false);
-  assert.equal(byId.jyeffect.reason, "暂无");
-  assert.equal(byId.sky.available, false);
-  assert.equal(byId.sky.reason, "暂无");
+  assert.equal(byId.jymaster, undefined);
+  assert.equal(byId.jyeffect, undefined);
+  assert.equal(byId.sky, undefined);
+});
+
+test("qualities() treats SVIP plLevel (jymaster) as eligible for hires", async () => {
+  const r = await runtime();
+  r.env.reply = (_payload, url) => {
+    if (url.endsWith("/eapi/song/music/detail/get")) {
+      return {
+        code: 200,
+        data: {
+          l: { br: 128000, size: 3200000, sr: 44100 },
+          h: { br: 320000, size: 8000000, sr: 44100 },
+          sq: { br: 960000, size: 31000000, sr: 44100 },
+          hr: { br: 1700000, size: 62000000, sr: 96000 },
+        },
+      };
+    }
+    if (url.endsWith("/eapi/v3/song/detail")) {
+      return {
+        code: 200,
+        songs: [{ id: 43 }],
+        privileges: [{ id: 43, fee: 1, plLevel: "jymaster", maxBrLevel: "jymaster" }],
+      };
+    }
+    throw new Error("unexpected url: " + url);
+  };
+  const list = json(await r.plugin.qualities({ id: "43" }));
+  const byId = Object.fromEntries(list.map((q) => [q.id, q]));
+  assert.equal(byId.hires.available, true);
 });
 
 test("qualities() respects priv.fee=4 (paid album) and chargeInfoList", async () => {
@@ -192,11 +216,11 @@ test("qualities() falls back cleanly when APIs fail", async () => {
   const r = await runtime();
   r.env.status = 500;
   const list = json(await r.plugin.qualities({ id: "42" }));
-  assert.deepEqual(list.map((q) => q.id), ["standard", "high", "lossless", "hires", "jyeffect", "sky", "jymaster"]);
+  assert.deepEqual(list.map((q) => q.id), ["standard", "high", "lossless", "hires"]);
   assert.equal(list.every((q) => q.available === true), true);
 });
 
-test("stream() honors passed quality across all 7 tiers and normalizes returned quality ID", async () => {
+test("stream() downgrades legacy processed quality requests to hires and never requests processed tiers", async () => {
   const r = await runtime();
   r.env.settings.quality = "standard"; // stale setting must not override explicit quality
   r.env.reply = (p) => ({
@@ -204,7 +228,7 @@ test("stream() honors passed quality across all 7 tiers and normalizes returned 
     data: [p.level === "exhigh" ? { url: "http://m.music.126.net/a.mp3", level: "exhigh", br: 320000, size: 8000000, type: "mp3" } : { url: "" }],
   });
   const st = json(await r.plugin.stream({ id: "42", quality: "jymaster" }));
-  assert.deepEqual(r.requests.map((x) => x.payload.level), ["jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh"]);
+  assert.deepEqual(r.requests.map((x) => x.payload.level), ["hires", "lossless", "exhigh"]);
   assert.equal(st.quality, "high");
   assert.equal(st.url, "https://m.music.126.net/a.mp3");
 });

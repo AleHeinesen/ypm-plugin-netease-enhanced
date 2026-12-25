@@ -972,25 +972,22 @@ export async function browse({ page = "" }) {
 }
 
 const QUALITY_LEVELS = {
-  jymaster: "jymaster",
-  sky: "sky",
-  jyeffect: "jyeffect",
   hires: "hires",
   lossless: "lossless",
   high: "exhigh",
   standard: "standard",
 };
 const QUALITY_FALLBACK_ORDER = Object.keys(QUALITY_LEVELS);
-const QUALITY_DISPLAY_ORDER = ["standard", "high", "lossless", "hires", "jyeffect", "sky", "jymaster"];
+const QUALITY_DISPLAY_ORDER = ["standard", "high", "lossless", "hires"];
 const QUALITY_DETAIL_FIELD = {
   standard: "l",
   high: "h",
   lossless: "sq",
   hires: "hr",
-  jyeffect: "je",
-  sky: "sk",
-  jymaster: "jm",
 };
+// Keep NetEase's platform-processed privilege levels (jyeffect/sky/jymaster) in
+// QUALITY_RANK solely so comparing priv.plLevel/maxBrLevel against hires (4)
+// still treats SVIP accounts as eligible for original Hi-Res audio.
 const QUALITY_RANK = {
   none: 0,
   standard: 1,
@@ -1003,10 +1000,12 @@ const QUALITY_RANK = {
   sky: 6,
   jymaster: 7,
 };
+const LEGACY_PROCESSED_QUALITY = new Set(["jyeffect", "sky", "jymaster"]);
 
 function normalizeQualityId(level) {
   const s = String(level || "").toLowerCase();
   if (s === "exhigh" || s === "higher") return "high";
+  if (LEGACY_PROCESSED_QUALITY.has(s)) return "hires";
   if (QUALITY_FALLBACK_ORDER.includes(s)) return s;
   return s || "high";
 }
@@ -1082,8 +1081,10 @@ export async function qualities({ id: value }) {
 }
 
 export async function stream({ id: value, quality }) {
-  const explicit = typeof quality === "string" ? quality.trim() : "";
-  const setting = typeof host.setting === "function" ? String(host.setting("quality") || "").trim() : "";
+  const explicitRaw = typeof quality === "string" ? quality.trim().toLowerCase() : "";
+  const settingRaw = typeof host.setting === "function" ? String(host.setting("quality") || "").trim().toLowerCase() : "";
+  const explicit = LEGACY_PROCESSED_QUALITY.has(explicitRaw) ? "hires" : explicitRaw;
+  const setting = LEGACY_PROCESSED_QUALITY.has(settingRaw) ? "hires" : settingRaw;
   // 播放器传入的音质优先；仅当未传时才兼容旧版插件设置。
   const selected = QUALITY_FALLBACK_ORDER.includes(explicit)
     ? explicit

@@ -39,24 +39,6 @@
       "label": "Hi-Res",
       "shortLabel": "Hi-Res",
       "description": "高解析度无损"
-    },
-    {
-      "id": "jyeffect",
-      "label": "高清臻音",
-      "shortLabel": "臻音",
-      "description": "空间环绕"
-    },
-    {
-      "id": "sky",
-      "label": "沉浸环绕声",
-      "shortLabel": "环绕声",
-      "description": "沉浸声场"
-    },
-    {
-      "id": "jymaster",
-      "label": "超清母带",
-      "shortLabel": "母带",
-      "description": "母带级无损"
     }
   ],
   "navigation": [
