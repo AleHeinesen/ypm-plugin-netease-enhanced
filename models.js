@@ -14,18 +14,24 @@ export function timestamp(x) {
 export function artist(x = {}) {
   const artistId = sid(x.id);
   // 网易云用编号 0 占位无效艺人（如「群星」），归一为空串让上层按名字聚合。
-  return { id: artistId === "0" ? "" : artistId, name: x.name || t("未知歌手"), imageUrl: image(x.picUrl || x.img1v1Url) };
+  const out = { id: artistId === "0" ? "" : artistId, name: x.name || t("未知歌手"), imageUrl: image(x.picUrl || x.img1v1Url) };
+  const desc = String(x.briefDesc || x.description || "").trim();
+  if (desc) out.description = desc;
+  return out;
 }
 
 export function album(x = {}) {
   const artists = x.artists || (x.artist ? [x.artist] : []);
   const type = String(x.type || "").toLowerCase();
-  return {
+  const out = {
     id: sid(x.id), name: x.name || t("未知专辑"), imageUrl: image(x.picUrl || x.blurPicUrl),
     artists: artists.map(artist), trackCount: x.size ?? x.songCount ?? 0,
     released: date(x.publishTime), copyright: x.copyright || "",
     kind: type.includes("single") ? "single" : type === "ep" ? "ep" : "album",
   };
+  const desc = String(x.description || "").trim();
+  if (desc) out.description = desc;
+  return out;
 }
 
 export function track(x = {}, privilege = {}) {
