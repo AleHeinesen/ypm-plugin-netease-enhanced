@@ -34,6 +34,7 @@ jobs:
       - name: Rebase onto upstream, test, and publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           UPSTREAM_URL: https://github.com/lymzzyh/ypm-plugin-netease.git
           UPSTREAM_BRANCH: main
           LOCAL_BRANCH: main
