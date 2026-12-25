@@ -361,3 +361,15 @@ test("playlist CRUD, movePlaylistTrack, followArtist, comments write, and simila
   const sim = json(await r.plugin.similar({ id: "186016" }));
   assert.equal(sim[0].id, "55");
 });
+
+test("chorus() returns highlight timestamps from /api/song/chorus", async () => {
+  const r = await runtime();
+  r.env.reply = (_payload, url) => {
+    if (url.endsWith("/eapi/song/chorus")) {
+      return { code: 200, chorus: [{ id: 186016, startTime: 84498, endTime: 142301 }] };
+    }
+    throw new Error("unexpected url: " + url);
+  };
+  const segs = json(await r.plugin.chorus({ id: "186016" }));
+  assert.deepEqual(segs, [{ startTime: 84498, endTime: 142301 }]);
+});

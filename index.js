@@ -1525,6 +1525,22 @@ export async function trackStats({ id: value }) {
   };
 }
 
+export async function chorus({ id: value }) {
+  const songId = Number(id(value));
+  if (!Number.isFinite(songId) || songId <= 0) return [];
+  const res = await api("/api/song/chorus", { ids: JSON.stringify([songId]) }, { persist: false }).catch(() => null);
+  const list = Array.isArray(res?.chorus) ? res.chorus : (Array.isArray(res?.data) ? res.data : []);
+  const out = [];
+  for (const item of list) {
+    const startTime = Number(item?.startTime || 0);
+    const endTime = Number(item?.endTime || 0);
+    if (startTime > 0 || endTime > 0) {
+      out.push({ startTime, endTime: endTime > startTime ? endTime : 0 });
+    }
+  }
+  return out;
+}
+
 const songPageURL = (songId) => `https://music.163.com/song?id=${id(songId)}`;
 const canCopySongLink = (track) =>
   (!track?.source || track.source === "netease") && /^0*[1-9]\d*$/.test(String(track?.id ?? ""));
