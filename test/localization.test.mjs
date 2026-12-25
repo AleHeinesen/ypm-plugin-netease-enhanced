@@ -852,7 +852,7 @@ test("歌曲评论按推荐/热门/最新返回并映射楼层回复数与游标
     if (url.endsWith("/eapi/v2/resource/comments")) {
       assert.equal(p.threadId, "R_SO_4_42");
       assert.equal(p.pageSize, 20);
-      if (p.sortType === 1) return { code: 200, data: { totalCount: 4, hasMore: true, cursor: "rec-2", comments: [comment(10, "推荐评论", false, 12)] } };
+      if (p.sortType === 99) return { code: 200, data: { totalCount: 4, hasMore: true, cursor: "rec-2", comments: [comment(10, "推荐评论", false, 12)] } };
       if (p.sortType === 2) return { code: 200, data: { totalCount: 4, hasMore: true, cursor: "normalHot#2", comments: [comment(1, "热门评论", false, 352)] } };
       return { code: 200, data: { totalCount: 4, hasMore: true, cursor: "1700000000000", comments: [comment(2, "最新一", true), comment(3, "最新二")] } };
     }
@@ -882,7 +882,7 @@ test("歌曲评论按推荐/热门/最新返回并映射楼层回复数与游标
   assert.equal(hot.comments.map((c) => c.text).join(","), "热门评论");
   assert.equal(hot.comments[0].replyCount, 352);
   assert.equal(hot.more, true);
-  assert.equal(hot.cursor, "normalHot#2");
+  assert.equal(hot.cursor, "p2|normalHot#2");
   assert.equal(hot.total, 4);
 
   const newest = await r.plugin.comments({ id: "42", sort: "new", offset: 20, cursor: "1700000000000" });
@@ -1548,3 +1548,107 @@ for (const [label, fields, expected] of [
     assert.equal(track.album.imageUrl, expected);
   });
 }
+
+test("评论游标分页即使某页不足20条也能继续翻页，推荐排序用 sortType=99，且支持专辑评论及楼层回复", async () => {
+  const r = await runtime("zh-CN");
+  r.env.reply = (payload, url) => {
+    if (url.endsWith("/eapi/v2/resource/comments")) {
+      if (payload.threadId === "R_SO_4_1913169811" && payload.sortType === 2) {
+        if (payload.pageNo === 1) {
+          return {
+            code: 200,
+            data: {
+              totalCount: 4846,
+              hasMore: true,
+              cursor: "normalHot#20",
+              comments: Array.from({ length: 19 }, (_, i) => ({
+                commentId: 100 + i,
+                content: `热评${i}`,
+                likedCount: 200 - i,
+                time: 1700000000000,
+                user: { nickname: `用户${i}` },
+              })),
+            },
+          };
+        }
+        assert.equal(payload.pageNo, 2);
+        assert.equal(payload.cursor, "normalHot#20");
+        return {
+          code: 200,
+          data: {
+            totalCount: 4846,
+            hasMore: true,
+            cursor: "normalHot#40",
+            comments: [{ commentId: 200, content: "第二页热评", likedCount: 66, time: 1700000000000, user: { nickname: "次页用户" } }],
+          },
+        };
+      }
+      if (payload.threadId === "R_SO_4_1913169811" && payload.sortType === 99) {
+        return {
+          code: 200,
+          data: {
+            totalCount: 4846,
+            hasMore: true,
+            cursor: "1766455859109",
+            comments: [{ commentId: 300, content: "推荐热评", likedCount: 999, time: 1700000000000, user: { nickname: "推荐用户" } }],
+          },
+        };
+      }
+      if (payload.threadId === "R_AL_3_18905") {
+        return {
+          code: 200,
+          data: {
+            totalCount: 5110,
+            hasMore: true,
+            cursor: "normalHot#20",
+            comments: [{
+              commentId: 500,
+              content: "经典专辑",
+              likedCount: 1200,
+              time: 1700000000000,
+              user: { nickname: "乐迷" },
+              showFloorComment: { replyCount: 12 },
+            }],
+          },
+        };
+      }
+    }
+    if (url.endsWith("/eapi/resource/comment/floor/get")) {
+      assert.equal(payload.threadId, "R_AL_3_18905");
+      assert.equal(payload.parentCommentId, 500);
+      return {
+        code: 200,
+        data: {
+          totalCount: 12,
+          hasMore: false,
+          time: 1700000001000,
+          comments: [{ commentId: 501, content: "确实经典", likedCount: 8, time: 1700000001000, user: { nickname: "回复者" } }],
+        },
+      };
+    }
+    throw new Error(`unexpected ${url} ${JSON.stringify(payload)}`);
+  };
+
+  const p1 = await r.plugin.comments({ id: "1913169811", sort: "hot", offset: 0 });
+  assert.equal(p1.comments.length, 19);
+  assert.equal(p1.more, true);
+  assert.equal(p1.cursor, "p2|normalHot#20");
+
+  const p2 = await r.plugin.comments({ id: "1913169811", sort: "hot", offset: 19, cursor: p1.cursor });
+  assert.equal(p2.comments.length, 1);
+  assert.equal(p2.comments[0].id, "200");
+  assert.equal(p2.cursor, "p3|normalHot#40");
+
+  const rec = await r.plugin.comments({ id: "1913169811", sort: "recommend", offset: 0 });
+  assert.equal(rec.comments[0].text, "推荐热评");
+  assert.equal(rec.cursor, "p2|1766455859109");
+
+  const al = await r.plugin.albumComments({ id: "18905", sort: "hot", offset: 0 });
+  assert.equal(al.total, 5110);
+  assert.equal(al.comments[0].replyCount, 12);
+  assert.equal(al.cursor, "p2|normalHot#20");
+
+  const alFloor = await r.plugin.albumCommentReplies({ id: "18905", commentId: "500" });
+  assert.equal(alFloor.total, 12);
+  assert.equal(alFloor.comments[0].text, "确实经典");
+});
