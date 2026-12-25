@@ -232,3 +232,44 @@ test("stream() downgrades legacy processed quality requests to hires and never r
   assert.equal(st.quality, "high");
   assert.equal(st.url, "https://m.music.126.net/a.mp3");
 });
+
+test("artistSongs() supports hot/time sorting and pagination; artist() paginates albums beyond 100", async () => {
+  const r = await runtime();
+  r.env.reply = (payload, url) => {
+    if (url.endsWith("/eapi/v1/artist/6452")) {
+      return { code: 200, artist: { id: 6452, name: "周杰伦" }, hotSongs: [] };
+    }
+    if (url.endsWith("/eapi/artist/albums/6452")) {
+      if (payload.offset === 0) {
+        return {
+          code: 200,
+          more: true,
+          hotAlbums: Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: `A${i + 1}`, size: 10 })),
+        };
+      }
+      return {
+        code: 200,
+        more: false,
+        hotAlbums: [{ id: 101, name: "A101", size: 8 }],
+      };
+    }
+    if (url.endsWith("/eapi/v1/artist/songs")) {
+      const label = payload.order === "time" ? "最新" : "热门";
+      return {
+        code: 200,
+        total: 589,
+        more: true,
+        songs: [{ id: 9001, name: `${label}-${payload.offset}`, ar: [{ id: 6452, name: "周杰伦" }], al: { id: 1, name: "专" }, dt: 200000 }],
+      };
+    }
+    throw new Error("unexpected url: " + url);
+  };
+  const ar = json(await r.plugin.artist({ id: "6452" }));
+  assert.equal(ar.albums.length, 101);
+  const hot = json(await r.plugin.artistSongs({ id: "6452", sort: "hot", offset: 0, limit: 50 }));
+  assert.equal(hot.total, 589);
+  assert.equal(hot.more, true);
+  assert.equal(hot.tracks[0].name, "热门-0");
+  const latest = json(await r.plugin.artistSongs({ id: "6452", sort: "time", offset: 50, limit: 50 }));
+  assert.equal(latest.tracks[0].name, "最新-50");
+});

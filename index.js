@@ -186,11 +186,46 @@ export async function album({ id: value }) {
 
 export async function artist({ id: value }) {
   const artistId = id(value);
-  const [j, albums] = await Promise.all([
+  const [j, firstAlbums] = await Promise.all([
     api(`/api/v1/artist/${artistId}`),
     api(`/api/artist/albums/${artistId}`, { limit: 100, offset: 0, total: true }),
   ]);
-  return { artist: withImages(model.artist(j.artist)), tracks: (j.hotSongs || []).map((x) => model.track(x)), albums: (albums.hotAlbums || []).map(model.album), related: [] };
+  const albums = (firstAlbums.hotAlbums || []).map(model.album);
+  let more = Boolean(firstAlbums.more) && albums.length > 0;
+  const seen = new Set(albums.map((a) => a.id));
+  for (let offset = 100; more && offset < 500; offset += 100) {
+    try {
+      const next = await api(`/api/artist/albums/${artistId}`, { limit: 100, offset, total: true });
+      const items = (next.hotAlbums || []).map(model.album);
+      if (!items.length) break;
+      for (const a of items) {
+        if (a.id && !seen.has(a.id)) {
+          seen.add(a.id);
+          albums.push(a);
+        }
+      }
+      more = Boolean(next.more);
+    } catch (_) {
+      break;
+    }
+  }
+  return { artist: withImages(model.artist(j.artist)), tracks: (j.hotSongs || []).map((x) => model.track(x)), albums, related: [] };
+}
+
+export async function artistSongs({ id: value, sort = "hot", offset = 0, limit = 50 }) {
+  const artistId = id(value);
+  const order = sort === "time" || sort === "new" ? "time" : "hot";
+  const pageSize = Math.min(100, Math.max(1, Number(limit) || 50));
+  const j = await api("/api/v1/artist/songs", {
+    id: artistId,
+    order,
+    offset: offsetOf(offset),
+    limit: pageSize,
+    private_cloud: "true",
+    work_type: 1,
+  });
+  const tracks = (j.songs || []).map((x) => model.track(x));
+  return { tracks, total: Number(j.total) || tracks.length, more: Boolean(j.more) && tracks.length > 0 };
 }
 
 async function dailyTracks() {
