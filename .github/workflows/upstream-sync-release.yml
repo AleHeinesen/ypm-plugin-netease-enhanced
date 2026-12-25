@@ -1,0 +1,122 @@
+name: Upstream Sync & Release
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: "Publish a new release even when upstream has no new commits"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-and-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Rebase onto upstream, test, and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_URL: https://github.com/lymzzyh/ypm-plugin-netease.git
+          UPSTREAM_BRANCH: main
+          LOCAL_BRANCH: main
+          FORCE_RELEASE: ${{ inputs.force_release == true }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_URL" 2>/dev/null || git remote set-url upstream "$UPSTREAM_URL"
+          git fetch --tags origin
+          git fetch upstream "$UPSTREAM_BRANCH"
+
+          UPSTREAM_SHA=$(git rev-parse --short "upstream/$UPSTREAM_BRANCH")
+          BEHIND=$(git rev-list --count "HEAD..upstream/$UPSTREAM_BRANCH")
+          echo "Upstream commits ahead: $BEHIND (tip $UPSTREAM_SHA)"
+
+          report_issue() {
+            local title="$1"
+            local body="$2"
+            local existing
+            existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')
+            if [ -n "$existing" ]; then
+              echo "Issue #$existing already open for: $title"
+              return
+            fi
+            gh issue create --title "$title" --body "$body"
+          }
+
+          if [ "$BEHIND" -eq 0 ] && [ "$FORCE_RELEASE" != "true" ]; then
+            echo "Already up to date."
+            exit 0
+          fi
+
+          if [ "$BEHIND" -gt 0 ]; then
+            if ! git rebase "upstream/$UPSTREAM_BRANCH"; then
+              CONFLICTS=$(git diff --name-only --diff-filter=U || true)
+              git rebase --abort || true
+              BODY=$(cat <<EOF
+          Automatic sync with \`$UPSTREAM_URL\` (\`$UPSTREAM_SHA\`, $BEHIND commit(s)) stopped due to a rebase conflict.
+
+          ### Conflicting files
+          \`\`\`
+          ${CONFLICTS:-"(see workflow logs)"}
+          \`\`\`
+
+          Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          )
+              report_issue "Upstream rebase conflict ($UPSTREAM_SHA)" "$BODY"
+              exit 0
+            fi
+
+            if ! node --experimental-vm-modules --test test/*.test.mjs; then
+              BODY=$(cat <<EOF
+          Rebase onto \`$UPSTREAM_SHA\` succeeded, but unit tests failed. Release aborted.
+
+          Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          )
+              report_issue "Upstream sync tests failed ($UPSTREAM_SHA)" "$BODY"
+              exit 0
+            fi
+          fi
+
+          CUR_VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('plugin.json','utf8')).version)")
+          NEXT_VER="$CUR_VER"
+          while git rev-parse -q --verify "refs/tags/v$NEXT_VER" >/dev/null; do
+            IFS=. read -r maj min pat <<< "$NEXT_VER"
+            NEXT_VER="${maj}.${min}.$((pat + 1))"
+          done
+
+          if [ "$NEXT_VER" != "$CUR_VER" ]; then
+            node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('plugin.json','utf8'));p.version=process.argv[1];fs.writeFileSync('plugin.json',JSON.stringify(p,null,2)+'\n');" "$NEXT_VER"
+            git add plugin.json
+            git commit -m "chore(release): bump version to $NEXT_VER"
+          fi
+
+          TAG="v$NEXT_VER"
+          git push --force-with-lease origin "$LOCAL_BRANCH"
+          git tag "$TAG"
+          git push origin "$TAG"
+
+          ZIP="ypm-plugin-netease-$TAG.zip"
+          zip -r "$ZIP" . -x ".git/*" ".github/*" "test/*" "node_modules/*" "*.zip"
+          gh release create "$TAG" "$ZIP" --verify-tag --title "$TAG" --notes "Automated release $TAG synced with upstream."
