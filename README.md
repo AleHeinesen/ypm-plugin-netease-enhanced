@@ -2,14 +2,14 @@
 
 English · [简体中文](README.zh-CN.md)
 
-> **Enhanced Edition**: Community-enhanced edition of [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease), designed to pair with **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)**.
+> **Enhanced Edition**: Community-enhanced edition of [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease), built to pair with **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)**.
 >
 > - **One-click Install**: Open YesPlayMusic → **Settings → Plugins → Install Plugin** and paste `github.com/AleHeinesen/ypm-plugin-netease-enhanced`.
-> - **Enhancements over upstream**:
->   - **Original 4-tier audio quality**: Inspect and switch between Standard, High, Lossless, and Hi-Res per track (filtering out platform-processed effects with accurate paid/VIP classification)
->   - **All official sign-in methods**: Sign in directly inside the dialog via QR code, SMS code, password (phone or email), embedded web login, or Cookie
->   - **Comments with images, chorus & bios**: Song and album comments (Recommended/Hot/Latest sorting, featured comments, floor replies, and comment images/stickers), likes & comment counts, chorus markers, album & artist bios, and paginated artist all-songs sorting
->   - **Playlist editing & privacy toggle**: Edit playlist name/description/tags and upload custom cover art, add tracks from other sources into NetEase playlists, and optionally disable playback history reporting
+> - **Highlights**:
+>   - **Original 4-tier lossless/Hi-Res quality discovery**: Per-track Standard / High / Lossless / Hi-Res inspection (filtering out AI-processed effects with accurate paid/VIP classification)
+>   - **Cross-platform playlist adds**: Add tracks from other music sources directly into NetEase playlists
+>   - **Chorus, comments & bios**: Chorus markers, song & album comments (with floor replies and comment images), plus album & artist bios
+>   - **Privacy control**: Optional toggle to disable playback history reporting
 
 Community NetEase Cloud Music source plugin for [YesPlayMusic](https://github.com/qier222/YesPlayMusic) **3.2.0 or later**. This is not an official NetEase plugin.
 

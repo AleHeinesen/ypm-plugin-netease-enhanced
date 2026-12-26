@@ -2,14 +2,14 @@
 
 [English](README.md) · 简体中文
 
-> **增强衍生版说明**：本仓库是基于 [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease) 持续优化的社区增强版，推荐搭配 **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)** 使用。
+> **增强衍生版说明**：基于 [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease) 持续优化的社区增强版，推荐搭配 **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)** 使用。
 >
 > - **一键安装**：打开 YesPlayMusic → **设置 → 插件 → 安装插件**，粘贴 `github.com/AleHeinesen/ypm-plugin-netease-enhanced`
-> - **相对原版新增功能**：
->   - **完整原始四档音质**：支持标准 / 极高 / 无损 / Hi-Res 逐曲查看与切换（过滤平台修复音效，准确识别付费专辑与会员权限）
->   - **全方式官方登录**：弹窗内直接支持扫码、短信验证码、账号密码（手机号或邮箱）、内置网页与手动 Cookie 5 种登录方式
->   - **评论、配图、副歌与资料补全**：支持歌曲/专辑评论（推荐/热门/最新排序、精彩评论、楼中楼与评论图片/表情）、点赞与评论数统计、副歌高潮标记、专辑与歌手简介、歌手全部歌曲分页排序与完整专辑列表
->   - **歌单管理与隐私开关**：支持编辑歌单名称/简介/标签与云端更换封面、跨平台把歌加入网易云歌单，以及可选关闭播放记录上报
+> - **核心增强**：
+>   - **原始四档无损/Hi-Res 音质探测**：逐曲探测标准 / 极高 / 无损 / Hi-Res 原始音质（过滤平台 AI 修复音效，准确区分付费专辑与会员权限）
+>   - **跨平台歌单互通**：支持将其他音乐源的歌曲直接加入网易云自建歌单
+>   - **副歌、评论与资料补全**：支持副歌高潮标记、歌曲/专辑评论（含楼中楼与评论配图）以及专辑与歌手简介
+>   - **隐私可控**：支持在插件设置中关闭播放记录上报
 
 适用于 [YesPlayMusic](https://github.com/qier222/YesPlayMusic) **3.2.0 及更新版本**的社区网易云音乐源插件，非网易云官方插件。
 
