@@ -9,7 +9,7 @@
 >   - 完整原始四档音质列表与逐曲目 `qualities()` 探测（标准 / 极高 / 无损 / Hi-Res，过滤平台修复音效档位，准确区分付费专辑与 SVIP 权限）
 >   - 副歌高潮时间段标记（`chorus`）、v2 评论区（推荐/热门/最新排序、精彩评论、楼中楼回复）、专辑评论（`albumComments`）与歌曲点赞/评论数统计（`trackStats`）
 >   - 专辑简介、歌手简介、歌手全部歌曲独立分页（热度/最新排序）与完整专辑分页
->   - 跨源添加歌单（`acceptExternalTracks`）、播放记录上报开关（`reportPlayback`）与完整歌单/评论写操作对齐
+>   - 跨源添加歌单（`acceptExternalTracks`）、歌单信息编辑（名称/简介/标签 `updatePlaylist`）与网易云 NOS 云端更换封面（`updatePlaylistCover`）、播放记录上报开关（`reportPlayback`）与完整歌单/评论写操作对齐
 >   - 每日自动同步上游并打包发布 Release（冲突自动建 Issue）
 
 适用于 [YesPlayMusic](https://github.com/qier222/YesPlayMusic) **3.2.0 及更新版本**的社区网易云音乐源插件，非网易云官方插件。

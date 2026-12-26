@@ -9,7 +9,7 @@ English · [简体中文](README.zh-CN.md)
 >   - Full original 4-tier per-track `qualities()` discovery (Standard / High / Lossless / Hi-Res, filtering out platform-processed effects above Hi-Res; accurate paid/SVIP classification)
 >   - Chorus highlight timestamps (`chorus`), v2 comments with Recommended/Hot/Latest sorting & floor replies, album comments (`albumComments`), and `trackStats` (song likes & comment counts)
 >   - Album descriptions, artist bios, dedicated `artistSongs` pagination (Hot / Latest), and full artist album pagination
->   - Cross-source Strategy-1 playlist adds (`acceptExternalTracks`), full playlist/comment write ops parity, and opt-out `reportPlayback` toggle
+>   - Cross-source Strategy-1 playlist adds (`acceptExternalTracks`), full playlist metadata editing (`updatePlaylist`) & NOS cloud cover upload (`updatePlaylistCover`), comment write ops parity, and opt-out `reportPlayback` toggle
 >   - Automated daily upstream sync & GitHub Releases
 
 Community NetEase Cloud Music source plugin for [YesPlayMusic](https://github.com/qier222/YesPlayMusic) **3.2.0 or later**. This is not an official NetEase plugin.
