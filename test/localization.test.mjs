@@ -1658,3 +1658,25 @@ test("评论游标分页即使某页不足20条也能继续翻页，推荐排序
   assert.equal(alFloor.total, 12);
   assert.equal(alFloor.comments[0].text, "确实经典");
 });
+
+test("comment model extracts contentPicUrl, expressionUrl, and beReplied images", async () => {
+  const { comment } = await import("../models.js");
+  const mapped = comment({
+    commentId: 888,
+    content: "",
+    contentPicUrl: "http://p1.music.126.net/photo.jpg",
+    expressionUrl: "https://p2.music.126.net/sticker.gif",
+    user: { userId: 1, nickname: "发图人", avatarUrl: "http://p1.music.126.net/av.jpg" },
+    beReplied: [{
+      beRepliedCommentId: 777,
+      content: "",
+      contentPicUrl: "http://p1.music.126.net/quoted.png",
+      user: { nickname: "原楼" },
+    }],
+  });
+  assert.deepEqual(mapped.images, [
+    "https://p1.music.126.net/photo.jpg",
+    "https://p2.music.126.net/sticker.gif",
+  ]);
+  assert.deepEqual(mapped.replyTo.images, ["https://p1.music.126.net/quoted.png"]);
+});
