@@ -373,3 +373,47 @@ test("chorus() returns highlight timestamps from /api/song/chorus", async () => 
   const segs = json(await r.plugin.chorus({ id: "186016" }));
   assert.deepEqual(segs, [{ startTime: 84498, endTime: 142301 }]);
 });
+
+test("updatePlaylist updates name, description, and tags", async () => {
+  const r = await runtime();
+  r.store.set("cookies", { MUSIC_U: "sess" });
+  r.store.set("account", { id: "42" });
+  r.env.reply = (_payload, url) => {
+    if (url.endsWith("/eapi/playlist/update/name")) return { code: 200 };
+    if (url.endsWith("/eapi/playlist/desc/update")) return { code: 200 };
+    if (url.endsWith("/eapi/playlist/tags/update")) return { code: 200 };
+    throw new Error("unexpected url: " + url);
+  };
+  await r.plugin.updatePlaylist({ id: "88", name: "夏日歌单", description: "清爽", tags: ["华语", "流行"] });
+  assert.equal(r.requests.find((x) => x.url.endsWith("/eapi/playlist/update/name")).payload.name, "夏日歌单");
+  assert.equal(r.requests.find((x) => x.url.endsWith("/eapi/playlist/desc/update")).payload.desc, "清爽");
+  assert.equal(r.requests.find((x) => x.url.endsWith("/eapi/playlist/tags/update")).payload.tags, "华语;流行");
+});
+
+test("updatePlaylistCover allocates NOS token, uploads binary via fetch, and updates playlist cover", async () => {
+  const r = await runtime();
+  r.store.set("cookies", { MUSIC_U: "sess" });
+  r.store.set("account", { id: "42" });
+  let nosUrl = "";
+  r.env.reply = (_payload, url) => {
+    if (url.endsWith("/eapi/nos/token/alloc")) {
+      return { code: 200, result: { objectKey: "obj/123.jpg", token: "nos-tok", docId: 999888 } };
+    }
+    if (url.startsWith("https://nosup-hz1.127.net/yyimgs/")) {
+      nosUrl = url;
+      return { ok: true };
+    }
+    if (url.endsWith("/eapi/playlist/cover/update")) {
+      return { code: 200, data: { url: "https://p1.music.126.net/newcover.jpg" } };
+    }
+    throw new Error("unexpected url: " + url);
+  };
+  const res = json(await r.plugin.updatePlaylistCover({
+    id: "88",
+    dataBase64: Buffer.from("fake-jpg-bytes").toString("base64"),
+    mimeType: "image/jpeg",
+    fileName: "cover.jpg",
+  }));
+  assert.equal(res.imageUrl, "https://p1.music.126.net/newcover.jpg");
+  assert.ok(nosUrl.includes("obj/123.jpg"));
+});

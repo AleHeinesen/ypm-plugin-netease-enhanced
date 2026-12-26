@@ -314,6 +314,89 @@ export async function renamePlaylist({ id: value, name }) {
   await api("/api/playlist/update/name", { id: id(value), name: title });
 }
 
+export async function updatePlaylist({ id: value, name, description, tags } = {}) {
+  requireAccount();
+  const playlistId = id(value);
+  const title = String(name || "").trim();
+  if (!title) fail("unavailable", "歌单名称不能为空");
+  await api("/api/playlist/update/name", { id: playlistId, name: title });
+  if (description !== undefined) {
+    await api("/api/playlist/desc/update", { id: playlistId, desc: String(description ?? "").trim() });
+  }
+  if (Array.isArray(tags)) {
+    const clean = tags.map((x) => String(x || "").trim()).filter(Boolean);
+    try {
+      await api("/api/playlist/tags/update", { id: playlistId, tags: clean.join(";") });
+    } catch (e) {
+      // Only fail on tag update if the user actually supplied tags (empty tags may be rejected by some accounts).
+      if (clean.length > 0) throw e;
+    }
+  }
+}
+
+function decodeBase64(b64) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const clean = String(b64 || "").replace(/[^A-Za-z0-9+/=]/g, "");
+  const out = [];
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = chars.indexOf(clean[i]);
+    const b = chars.indexOf(clean[i + 1]);
+    const c = clean[i + 2] === "=" ? -1 : chars.indexOf(clean[i + 2]);
+    const d = clean[i + 3] === "=" ? -1 : chars.indexOf(clean[i + 3]);
+    if (a < 0 || b < 0) break;
+    out.push((a << 2) | (b >> 4));
+    if (c >= 0) out.push(((b & 15) << 4) | (c >> 2));
+    if (d >= 0) out.push(((c & 3) << 6) | d);
+  }
+  return new Uint8Array(out);
+}
+
+export async function updatePlaylistCover({ id: value, dataBase64, mimeType, fileName } = {}) {
+  requireAccount();
+  const playlistId = id(value);
+  const b64 = String(dataBase64 || "").trim();
+  if (!b64) fail("unavailable", "图片数据为空");
+  const mime = String(mimeType || "image/jpeg").toLowerCase();
+  const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : "jpg";
+  const baseName = String(fileName || `cover.${ext}`).replace(/^.*[\\/]/, "");
+  const alloc = await api("/api/nos/token/alloc", {
+    bucket: "yyimgs",
+    ext,
+    filename: baseName,
+    local: false,
+    nos_product: 0,
+    type: "other",
+  });
+  const tokenRes = alloc?.result || alloc?.data || {};
+  const objectKey = String(tokenRes.objectKey || "");
+  const token = String(tokenRes.token || "");
+  const docId = tokenRes.docId;
+  if (!objectKey || !token || !docId) fail("unavailable", "无法获取网易云图片上传凭证");
+  const encodedKey = encodeURIComponent(objectKey).replace(/%2F/g, "/");
+  const uploadUrl = `https://nosup-hz1.127.net/yyimgs/${encodedKey}?offset=0&complete=true&version=1.0`;
+  const bytes = decodeBase64(b64);
+  const up = await fetch(uploadUrl, {
+    method: "POST",
+    headers: {
+      "x-nos-token": token,
+      "Content-Type": mime,
+    },
+    body: bytes,
+  });
+  if (!up || !up.ok) {
+    fail("unavailable", `封面上传失败 (${up?.status || "network"})`);
+  }
+  const updated = await api("/api/playlist/cover/update", { id: playlistId, coverImgId: docId });
+  let imageUrl = String(updated?.data?.url || updated?.url || "");
+  if (!imageUrl) {
+    try {
+      const detail = await api("/api/v6/playlist/detail", { id: playlistId, n: 0, s: 0 });
+      imageUrl = String(detail?.playlist?.coverImgUrl || "");
+    } catch (_) {}
+  }
+  return { imageUrl };
+}
+
 export async function deletePlaylist({ id: value }) {
   requireAccount();
   await api("/api/playlist/remove", { ids: `[${id(value)}]` });
