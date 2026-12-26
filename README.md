@@ -2,15 +2,14 @@
 
 English · [简体中文](README.zh-CN.md)
 
-> **Enhanced Edition**: Independent enhanced fork of [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease) (`github.com/lymzzyh/ypm-plugin-netease`), built to pair with **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)** and synced daily with upstream.
+> **Enhanced Edition**: Community-enhanced edition of [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease), designed to pair with **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)**.
 >
-> - **Recommended Install**: Open YesPlayMusic → **Settings → Plugins → Install Plugin** and paste `github.com/AleHeinesen/ypm-plugin-netease-enhanced`.
+> - **One-click Install**: Open YesPlayMusic → **Settings → Plugins → Install Plugin** and paste `github.com/AleHeinesen/ypm-plugin-netease-enhanced`.
 > - **Enhancements over upstream**:
->   - Full original 4-tier per-track `qualities()` discovery (Standard / High / Lossless / Hi-Res, filtering out platform-processed effects above Hi-Res; accurate paid/SVIP classification)
->   - Chorus highlight timestamps (`chorus`), v2 comments with Recommended/Hot/Latest sorting & floor replies, album comments (`albumComments`), and `trackStats` (song likes & comment counts)
->   - Album descriptions, artist bios, dedicated `artistSongs` pagination (Hot / Latest), and full artist album pagination
->   - Cross-source Strategy-1 playlist adds (`acceptExternalTracks`), full playlist metadata editing (`updatePlaylist`) & NOS cloud cover upload (`updatePlaylistCover`), comment write ops parity, and opt-out `reportPlayback` toggle
->   - Automated daily upstream sync & GitHub Releases
+>   - **Original 4-tier audio quality**: Inspect and switch between Standard, High, Lossless, and Hi-Res per track (filtering out platform-processed effects with accurate paid/VIP classification)
+>   - **All official sign-in methods**: Sign in directly inside the dialog via QR code, SMS code, password (phone or email), embedded web login, or Cookie
+>   - **Comments with images, chorus & bios**: Song and album comments (Recommended/Hot/Latest sorting, featured comments, floor replies, and comment images/stickers), likes & comment counts, chorus markers, album & artist bios, and paginated artist all-songs sorting
+>   - **Playlist editing & privacy toggle**: Edit playlist name/description/tags and upload custom cover art, add tracks from other sources into NetEase playlists, and optionally disable playback history reporting
 
 Community NetEase Cloud Music source plugin for [YesPlayMusic](https://github.com/qier222/YesPlayMusic) **3.2.0 or later**. This is not an official NetEase plugin.
 
@@ -22,10 +21,10 @@ Community NetEase Cloud Music source plugin for [YesPlayMusic](https://github.co
 ## Configuration
 
 1. Switch the active music source to **NetEase Cloud Music** using the avatar at the bottom of the sidebar.
-2. Click **Sign in**, scan the QR code with the **NetEase Cloud Music mobile app**, and confirm on your phone.
+2. Click **Sign in** and choose **QR code, SMS code, Password (phone or email), Web sign-in, or Cookie** right inside the dialog.
 3. Browse your playlists, liked tracks, saved albums, and daily recommendations.
 
-QR sign-in is the only login method. No server, API key, password, or manual Cookie configuration is required. Expired codes refresh automatically; reopening sign-in requests a new code. Sessions are saved locally, and signing out only clears this plugin’s session.
+Expired QR codes refresh automatically. Sessions are saved locally, and signing out only clears this plugin’s session.
 
 ## My cloud music
 

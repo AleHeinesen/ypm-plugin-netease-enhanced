@@ -2,15 +2,14 @@
 
 [English](README.md) · 简体中文
 
-> **增强衍生版说明**：本仓库是基于 [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease)（上游原仓库 `github.com/lymzzyh/ypm-plugin-netease`）持续同步并深度增强的独立衍生版，配套 **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)** 使用。
+> **增强衍生版说明**：本仓库是基于 [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease) 持续优化的社区增强版，推荐搭配 **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)** 使用。
 >
 > - **一键安装**：打开 YesPlayMusic → **设置 → 插件 → 安装插件**，粘贴 `github.com/AleHeinesen/ypm-plugin-netease-enhanced`
-> - **相对上游新增能力**：
->   - 完整原始四档音质列表与逐曲目 `qualities()` 探测（标准 / 极高 / 无损 / Hi-Res，过滤平台修复音效档位，准确区分付费专辑与 SVIP 权限）
->   - 副歌高潮时间段标记（`chorus`）、v2 评论区（推荐/热门/最新排序、精彩评论、楼中楼回复）、专辑评论（`albumComments`）与歌曲点赞/评论数统计（`trackStats`）
->   - 专辑简介、歌手简介、歌手全部歌曲独立分页（热度/最新排序）与完整专辑分页
->   - 跨源添加歌单（`acceptExternalTracks`）、歌单信息编辑（名称/简介/标签 `updatePlaylist`）与网易云 NOS 云端更换封面（`updatePlaylistCover`）、播放记录上报开关（`reportPlayback`）与完整歌单/评论写操作对齐
->   - 每日自动同步上游并打包发布 Release（冲突自动建 Issue）
+> - **相对原版新增功能**：
+>   - **完整原始四档音质**：支持标准 / 极高 / 无损 / Hi-Res 逐曲查看与切换（过滤平台修复音效，准确识别付费专辑与会员权限）
+>   - **全方式官方登录**：弹窗内直接支持扫码、短信验证码、账号密码（手机号或邮箱）、内置网页与手动 Cookie 5 种登录方式
+>   - **评论、配图、副歌与资料补全**：支持歌曲/专辑评论（推荐/热门/最新排序、精彩评论、楼中楼与评论图片/表情）、点赞与评论数统计、副歌高潮标记、专辑与歌手简介、歌手全部歌曲分页排序与完整专辑列表
+>   - **歌单管理与隐私开关**：支持编辑歌单名称/简介/标签与云端更换封面、跨平台把歌加入网易云歌单，以及可选关闭播放记录上报
 
 适用于 [YesPlayMusic](https://github.com/qier222/YesPlayMusic) **3.2.0 及更新版本**的社区网易云音乐源插件，非网易云官方插件。
 
@@ -22,10 +21,10 @@
 ## 配置
 
 1. 点击侧边栏左下角的头像，将音乐来源切换到**网易云音乐**。
-2. 点击**登录**，使用手机上的**网易云音乐 App**扫描二维码，并在手机上确认。
+2. 点击**登录**，在弹窗内任选 **扫码 / 短信验证码 / 密码（手机号或邮箱）/ 网页登录 / Cookie** 完成登录。
 3. 即可浏览个人歌单、喜欢的歌曲、收藏专辑和每日推荐。
 
-仅提供扫码登录，无需配置服务器、API 密钥、密码或手动 Cookie。二维码失效会自动刷新，关闭弹窗后重新登录也会申请新码。登录状态保存在本机，退出登录仅清除本插件会话。
+二维码失效会自动刷新，登录状态保存在本机，退出登录仅清除本插件会话。
 
 ## 我的云盘
 
