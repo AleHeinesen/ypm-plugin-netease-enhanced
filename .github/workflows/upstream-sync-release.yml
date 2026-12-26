@@ -117,7 +117,24 @@ jobs:
           fi
 
           TAG="v$NEXT_VER"
-          git push --force-with-lease origin "$LOCAL_BRANCH"
+          if ! git push --force-with-lease origin "$LOCAL_BRANCH"; then
+            BODY=$(cat <<EOF
+          Rebase onto \`$UPSTREAM_SHA\` and unit tests succeeded, but pushing \`$LOCAL_BRANCH\` failed (for example, upstream modified \`.github/workflows/\` which requires a manual push).
+
+          ### How to resolve locally
+          \`\`\`sh
+          git fetch upstream
+          git rebase upstream/$UPSTREAM_BRANCH
+          git push --force-with-lease origin $LOCAL_BRANCH
+          \`\`\`
+
+          Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          )
+            report_issue "Upstream sync push failed ($UPSTREAM_SHA)" "$BODY"
+            echo "### ⚠️ Push failed after rebasing onto \`$UPSTREAM_SHA\` — release aborted (see open Issue)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git tag "$TAG"
           git push origin "$TAG"
 

@@ -1,5 +1,4 @@
 {
-  "Cookie": "Cookie",
   "Cookie 或 MUSIC_U": "Cookie ou MUSIC_U",
   "Hi-Res": "Hi-Res",
   "上一页": "Page précédente",
@@ -172,5 +171,8 @@
   "验证码": "Code",
   "验证码已发送，请查收短信": "Code envoyé. Vérifiez vos SMS",
   "验证码登录失败，请检查验证码后重试": "Échec de la connexion par code SMS",
-  "高解析度无损": "Haute résolution sans perte"
+  "高解析度无损": "Haute résolution sans perte",
+  "图片数据为空": "Les données de l'image sont vides",
+  "无法获取网易云图片上传凭证": "Impossible d'obtenir le jeton de téléversement d'image NetEase",
+  "封面上传失败（{status}）": "Échec du téléversement de la pochette ({status})"
 }

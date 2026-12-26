@@ -1,5 +1,4 @@
 {
-  "Cookie": "Cookie",
   "Cookie 或 MUSIC_U": "Cookie or MUSIC_U",
   "Hi-Res": "Hi-Res",
   "上一页": "Previous page",
@@ -172,5 +171,8 @@
   "验证码": "Verification Code",
   "验证码已发送，请查收短信": "Verification code sent. Check your SMS",
   "验证码登录失败，请检查验证码后重试": "SMS sign-in failed. Check the code and try again",
-  "高解析度无损": "High-Res Lossless"
+  "高解析度无损": "High-Res Lossless",
+  "图片数据为空": "Image data is empty",
+  "无法获取网易云图片上传凭证": "Could not obtain NetEase image upload token",
+  "封面上传失败（{status}）": "Cover upload failed ({status})"
 }

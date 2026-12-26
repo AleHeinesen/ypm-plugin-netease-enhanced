@@ -1,5 +1,4 @@
 {
-  "Cookie": "Cookie",
   "Cookie 或 MUSIC_U": "Cookie o MUSIC_U",
   "Hi-Res": "Hi-Res",
   "上一页": "Página anterior",
@@ -172,5 +171,8 @@
   "验证码": "Código",
   "验证码已发送，请查收短信": "Código enviado. Revisa tus SMS",
   "验证码登录失败，请检查验证码后重试": "Error al iniciar con código SMS",
-  "高解析度无损": "Alta resolución sin pérdida"
+  "高解析度无损": "Alta resolución sin pérdida",
+  "图片数据为空": "Los datos de la imagen están vacíos",
+  "无法获取网易云图片上传凭证": "No se pudo obtener el token de subida de imágenes de NetEase",
+  "封面上传失败（{status}）": "Error al subir la portada ({status})"
 }

@@ -86,7 +86,7 @@ export async function signIn() {
     { id: "sms", label: t("验证码") },
     { id: "password", label: t("密码") },
     { id: "web", label: t("网页") },
-    { id: "cookie", label: t("Cookie") },
+    { id: "cookie", label: "Cookie" },
   ] : undefined;
 
   let activeTab = "qr";
@@ -705,7 +705,7 @@ export async function updatePlaylistCover({ id: value, dataBase64, mimeType, fil
     body: bytes,
   });
   if (!up || !up.ok) {
-    fail("unavailable", `封面上传失败 (${up?.status || "network"})`);
+    fail("unavailable", t("封面上传失败（{status}）", { status: up?.status || "network" }));
   }
   const updated = await api("/api/playlist/cover/update", { id: playlistId, coverImgId: docId });
   let imageUrl = String(updated?.data?.url || updated?.url || "");
