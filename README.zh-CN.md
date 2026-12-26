@@ -1,12 +1,22 @@
-# NetEase Cloud Music for YesPlayMusic
+# NetEase Cloud Music for YesPlayMusic（增强版）
 
 [English](README.md) · 简体中文
+
+> **增强衍生版说明**：本仓库是基于 [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease)（上游原仓库 `github.com/lymzzyh/ypm-plugin-netease`）持续同步并深度增强的独立衍生版，配套 **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)** 使用。
+>
+> - **一键安装**：打开 YesPlayMusic → **设置 → 插件 → 安装插件**，粘贴 `github.com/AleHeinesen/ypm-plugin-netease-enhanced`
+> - **相对上游新增能力**：
+>   - 完整原始四档音质列表与逐曲目 `qualities()` 探测（标准 / 极高 / 无损 / Hi-Res，过滤平台修复音效档位，准确区分付费专辑与 SVIP 权限）
+>   - 副歌高潮时间段标记（`chorus`）、v2 评论区（推荐/热门/最新排序、精彩评论、楼中楼回复）、专辑评论（`albumComments`）与歌曲点赞/评论数统计（`trackStats`）
+>   - 专辑简介、歌手简介、歌手全部歌曲独立分页（热度/最新排序）与完整专辑分页
+>   - 跨源添加歌单（`acceptExternalTracks`）、播放记录上报开关（`reportPlayback`）与完整歌单/评论写操作对齐
+>   - 每日自动同步上游并打包发布 Release（冲突自动建 Issue）
 
 适用于 [YesPlayMusic](https://github.com/qier222/YesPlayMusic) **3.2.0 及更新版本**的社区网易云音乐源插件，非网易云官方插件。
 
 ## 安装
 
-- **方式一（推荐）**：打开 YesPlayMusic → **设置 → 插件 → 安装插件**，粘贴 `github.com/lymzzyh/ypm-plugin-netease`。
+- **方式一（推荐）**：打开 YesPlayMusic → **设置 → 插件 → 安装插件**，粘贴 `github.com/AleHeinesen/ypm-plugin-netease-enhanced`（上游原版为 `github.com/lymzzyh/ypm-plugin-netease`）。
 - **方式二**：下载或克隆本仓库，选择**从本地文件夹安装…**，选中包含 `plugin.json` 的文件夹。如果下载的是 ZIP，请先解压。
 
 ## 配置

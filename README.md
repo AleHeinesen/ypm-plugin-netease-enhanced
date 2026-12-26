@@ -1,12 +1,22 @@
-# NetEase Cloud Music for YesPlayMusic
+# NetEase Cloud Music for YesPlayMusic (Enhanced)
 
 English · [简体中文](README.zh-CN.md)
+
+> **Enhanced Edition**: Independent enhanced fork of [lymzzyh/ypm-plugin-netease](https://github.com/lymzzyh/ypm-plugin-netease) (`github.com/lymzzyh/ypm-plugin-netease`), built to pair with **[YesPlayMusic Enhanced](https://github.com/AleHeinesen/YesPlayMusic-Enhanced)** and synced daily with upstream.
+>
+> - **Recommended Install**: Open YesPlayMusic → **Settings → Plugins → Install Plugin** and paste `github.com/AleHeinesen/ypm-plugin-netease-enhanced`.
+> - **Enhancements over upstream**:
+>   - Full original 4-tier per-track `qualities()` discovery (Standard / High / Lossless / Hi-Res, filtering out platform-processed effects above Hi-Res; accurate paid/SVIP classification)
+>   - Chorus highlight timestamps (`chorus`), v2 comments with Recommended/Hot/Latest sorting & floor replies, album comments (`albumComments`), and `trackStats` (song likes & comment counts)
+>   - Album descriptions, artist bios, dedicated `artistSongs` pagination (Hot / Latest), and full artist album pagination
+>   - Cross-source Strategy-1 playlist adds (`acceptExternalTracks`), full playlist/comment write ops parity, and opt-out `reportPlayback` toggle
+>   - Automated daily upstream sync & GitHub Releases
 
 Community NetEase Cloud Music source plugin for [YesPlayMusic](https://github.com/qier222/YesPlayMusic) **3.2.0 or later**. This is not an official NetEase plugin.
 
 ## Installation
 
-- **Option 1 (Recommended)**: Open YesPlayMusic → **Settings → Plugins → Install Plugin** and paste `github.com/lymzzyh/ypm-plugin-netease`.
+- **Option 1 (Recommended)**: Open YesPlayMusic → **Settings → Plugins → Install Plugin** and paste `github.com/AleHeinesen/ypm-plugin-netease-enhanced` (upstream original: `github.com/lymzzyh/ypm-plugin-netease`).
 - **Option 2**: Download or clone this repository, then choose **Install from Local Folder…** and select the folder containing `plugin.json`. If you downloaded a ZIP, extract it first.
 
 ## Configuration

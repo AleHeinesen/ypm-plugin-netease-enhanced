@@ -1,0 +1,25 @@
+name: 问题反馈 / Bug report
+description: 插件登录、播放、音质、评论或歌单接口异常
+labels: [bug]
+body:
+  - type: input
+    id: plugin_version
+    attributes:
+      label: 插件版本 / Plugin version
+      placeholder: "1.5.0"
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: YesPlayMusic 版本 / App version
+      placeholder: "3.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤 / Description & steps to reproduce
+      description: 请说明出问题的歌曲/歌单、实际表现和预期表现（注意脱敏，不要贴 Cookie/Token）
+    validations:
+      required: true
