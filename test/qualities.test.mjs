@@ -8,7 +8,7 @@ import test from "node:test";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const json = (x) => JSON.parse(JSON.stringify(x));
 
-async function runtime() {
+async function runtime(hostExtra = {}) {
   const store = new Map();
   const requests = [];
   let payload;
@@ -22,6 +22,7 @@ async function runtime() {
       storage: { get: (k) => store.get(k), set: (k, v) => store.set(k, v), remove: (k) => store.delete(k) },
       crypto: { md5: () => "fixture", aesEcbEncrypt: (_, text) => { payload = JSON.parse(text.split("-36cd479b6b5-")[1]); return "fixture"; } },
       signInPrompt: () => {},
+      ...hostExtra,
     },
     fetch: async (url) => {
       const params = payload;
@@ -416,4 +417,43 @@ test("updatePlaylistCover allocates NOS token, uploads binary via fetch, and upd
   }));
   assert.equal(res.imageUrl, "https://p1.music.126.net/newcover.jpg");
   assert.ok(nosUrl.includes("obj/123.jpg"));
+});
+
+test("signIn() supports interactive SMS, password, web, and cookie tabs", async () => {
+  const prompts = [];
+  const events = [
+    { type: "tab", id: "sms" },
+    { type: "action", id: "sendCode", values: { phone: "13900139000" } },
+    { type: "tab", id: "password" },
+    { type: "submit", values: { account: "user@163.com", password: "pw" } },
+  ];
+  const r = await runtime({
+    signInPrompt: (p = {}) => prompts.push(p),
+    signInWait: async () => events.shift() || { type: "cancel" },
+  });
+  let sentSms = false;
+  let emailLogin = false;
+  r.env.reply = (body, url) => {
+    if (url.includes("/login/qrcode/unikey")) return { code: 200, unikey: "k1" };
+    if (url.includes("/sms/captcha/sent")) {
+      sentSms = true;
+      assert.equal(body.cellphone, "13900139000");
+      return { code: 200 };
+    }
+    if (url.endsWith("/eapi/login")) {
+      emailLogin = true;
+      assert.equal(body.username, "user@163.com");
+      return { code: 200, cookie: "MUSIC_U=tok_email_123; __csrf=csrf1" };
+    }
+    if (url.includes("/nuser/account/get")) {
+      return { code: 200, account: { id: 42 }, profile: { userId: 42, nickname: "邮箱用户", avatarUrl: "" } };
+    }
+    return { code: 200 };
+  };
+  const acct = json(await r.plugin.signIn());
+  assert.equal(sentSms, true);
+  assert.equal(emailLogin, true);
+  assert.equal(acct.id, "42");
+  assert.equal(acct.name, "邮箱用户");
+  assert.ok(prompts.some((p) => p.tabs?.map((t) => t.id).join(",") === "qr,sms,password,web,cookie"));
 });

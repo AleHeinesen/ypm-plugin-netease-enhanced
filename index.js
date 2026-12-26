@@ -31,8 +31,43 @@ export async function account() {
   }
 }
 
+function parsePhoneInput(raw) {
+  const cleaned = String(raw || "").trim().replace(/[\s-]+/g, "");
+  const m = cleaned.match(/^\+(\d{1,4})(\d{6,15})$/);
+  if (m) return { ctcode: m[1], phone: m[2] };
+  return { ctcode: "86", phone: cleaned.replace(/^\+/, "") };
+}
+
+function parseCookieInput(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return {};
+  const jar = {};
+  if (text.includes("=")) {
+    for (const part of text.split(/[;\r\n]+/)) {
+      const i = part.indexOf("=");
+      if (i > 0) {
+        const k = part.slice(0, i).trim();
+        const v = part.slice(i + 1).trim();
+        if (k && v) jar[k] = v;
+      }
+    }
+  } else {
+    jar.MUSIC_U = text;
+  }
+  return jar;
+}
+
+function neteaseAuthError(result, fallback) {
+  const code = Number(result?.code || 0);
+  if (code === 8821 || code === -462 || code === 8810 || code === 8820) {
+    return t("需要进行安全验证，请改用「网页」或「扫码」登录");
+  }
+  const msg = String(result?.message || result?.msg || "").trim();
+  return msg || t(fallback);
+}
+
 export async function signIn() {
-  // 生成新二维码时保留原会话；用户取消或网络失败不会登出已有账号。
+  // 生成新二维码或切换方式时保留原会话；用户取消或网络失败不会登出已有账号。
   const original = host.storage.get("cookies");
   const originalAccount = host.storage.get("account");
   const epoch = host.storage.get("sessionEpoch") || 0;
@@ -45,6 +80,34 @@ export async function signIn() {
     }
     if (Date.now() >= deadline) fail("signIn", "扫码登录超时，请重新点击登录");
   }
+  const interactive = typeof host.signInWait === "function";
+  const tabs = interactive ? [
+    { id: "qr", label: t("扫码") },
+    { id: "sms", label: t("验证码") },
+    { id: "password", label: t("密码") },
+    { id: "web", label: t("网页") },
+    { id: "cookie", label: t("Cookie") },
+  ] : undefined;
+
+  let activeTab = "qr";
+  let smsCooldownUntil = 0;
+
+  function prompt(spec = {}) {
+    if (!interactive) {
+      host.signInPrompt({ qr: spec.qr || "", text: spec.text || "" });
+      return;
+    }
+    host.signInPrompt({ tabs, activeTab, ...spec });
+  }
+
+  async function waitNext(timeoutMs = 0) {
+    if (!interactive) {
+      await sleep(timeoutMs || 1800);
+      return null;
+    }
+    return await host.signInWait(timeoutMs);
+  }
+
   // 取新码或检查状态的短暂网络失败不能直接结束整个登录流程。
   async function request(path, data, options, qr = "") {
     for (let retry = 0; ; retry++) {
@@ -56,52 +119,310 @@ export async function signIn() {
       } catch (e) {
         current();
         if (!e.retryable || retry >= 2) throw e;
-        host.signInPrompt({ qr, text: t("网络暂时不稳定，正在重试…") });
-        await sleep(1500 * (retry + 1));
+        prompt({ qr, text: t("网络暂时不稳定，正在重试…") });
+        const ev = await waitNext(1500 * (retry + 1));
+        if (ev) return { __event: ev };
       }
     }
   }
+
+  function smsPrompt({ text = "", error = "", busy = false } = {}) {
+    prompt({
+      text: text || t("使用手机号和短信验证码登录网易云音乐"),
+      error,
+      busy,
+      submitText: t("登录"),
+      fields: [
+        { key: "phone", label: t("手机号"), placeholder: t("请输入手机号（海外可加区号如 +852...）") },
+        {
+          key: "captcha",
+          label: t("验证码"),
+          placeholder: t("请输入短信验证码"),
+          action: { id: "sendCode", label: t("获取验证码"), cooldownUntil: smsCooldownUntil },
+        },
+      ],
+    });
+  }
+
+  function passwordPrompt({ text = "", error = "", busy = false } = {}) {
+    prompt({
+      text: text || t("支持手机号或网易邮箱（163 / 126）密码登录"),
+      error,
+      busy,
+      submitText: t("登录"),
+      fields: [
+        { key: "account", label: t("手机号或邮箱"), placeholder: t("请输入手机号或网易邮箱") },
+        { key: "password", label: t("密码"), placeholder: t("请输入登录密码"), type: "password" },
+      ],
+    });
+  }
+
+  function webPrompt({ text = "", error = "", busy = false } = {}) {
+    prompt({
+      text: text || t("打开网易云音乐官方登录页面，支持微信、QQ、微博、Apple ID 等全部官方登录方式，登录完成后自动同步账号。"),
+      error,
+      busy,
+      submitText: t("打开官方登录页"),
+    });
+  }
+
+  function cookiePrompt({ text = "", error = "", busy = false } = {}) {
+    prompt({
+      text: text || t("从浏览器登录 music.163.com 后复制 Cookie 或 MUSIC_U 粘贴到此处"),
+      error,
+      busy,
+      submitText: t("验证并登录"),
+      fields: [
+        { key: "cookie", label: t("Cookie 或 MUSIC_U"), placeholder: t("粘贴完整 Cookie 或 MUSIC_U 值"), type: "multiline" },
+      ],
+    });
+  }
+
   try {
-    // 不限制只能刷新三次；在宿主十分钟时限前主动结束。
     while (Date.now() < deadline) {
       current();
-      host.signInPrompt({ text: t("正在获取新的登录二维码…") });
-      const keyResult = await request("/api/login/qrcode/unikey", { type: 3 }, { cookies: {}, persist: false });
-      const key = keyResult.unikey;
-      if (!key) fail("failed", "网易云未返回登录二维码，请稍后重试");
-      const qr = `https://music.163.com/login?codekey=${encodeURIComponent(key)}`;
-      const created = Date.now();
-      host.signInPrompt({ qr, text: t("请用网易云音乐 App 扫码，并在手机上确认登录") });
-      // 即使服务端一直返回等待状态，也提前轮换，避免展示已失效的旧码。
-      // 次数限制还可应对系统时间被用户向后调整的情况。
-      for (let poll = 0; poll < 60 && Date.now() - created < 120000; poll++) {
-        await sleep(1800);
-        current();
-        if (Date.now() - created >= 120000) break;
-        const { result, cookies } = await request("/api/login/qrcode/client/login", { key, type: 3 }, {
-          cookies: {}, raw: true, persist: false, withCookies: true,
-        }, qr);
-        switch (Number(result.code)) {
-          case 800:
-            host.signInPrompt({ text: t("二维码已过期，正在刷新…") });
-            poll = 60;
-            break;
-          case 801:
-            host.signInPrompt({ qr, text: t("请用网易云音乐 App 扫码，并在手机上确认登录") });
-            break;
-          case 802:
-            host.signInPrompt({ qr, text: t("已扫码，请在手机上确认登录") });
-            break;
-          case 803: {
-            const result = await verify(cookies, current);
-            current();
-            succeeded = true;
-            return result;
-          }
-          default:
-            fail("failed", "网易云暂时无法完成扫码登录，请先在官方客户端完成安全验证后重试");
+
+      if (activeTab === "qr") {
+        prompt({ text: t("正在获取新的登录二维码…") });
+        const keyResult = await request("/api/login/qrcode/unikey", { type: 3 }, { cookies: {}, persist: false });
+        if (keyResult?.__event) {
+          if (keyResult.__event.type === "cancel") fail("signIn", "扫码登录已取消，请重新点击登录");
+          if (keyResult.__event.type === "tab" && keyResult.__event.id) activeTab = keyResult.__event.id;
+          continue;
         }
+        const key = keyResult.unikey;
+        if (!key) fail("failed", "网易云未返回登录二维码，请稍后重试");
+        const qr = `https://music.163.com/login?codekey=${encodeURIComponent(key)}`;
+        const created = Date.now();
+        prompt({ qr, text: t("请用网易云音乐 App 扫码，并在手机上确认登录") });
+        let switched = false;
+        // 即使服务端一直返回等待状态，也提前轮换，避免展示已失效的旧码。
+        // 次数限制还可应对系统时间被用户向后调整的情况。
+        for (let poll = 0; poll < 60 && Date.now() - created < 120000; poll++) {
+          const ev = await waitNext(1800);
+          if (ev) {
+            if (ev.type === "cancel") fail("signIn", "扫码登录已取消，请重新点击登录");
+            if (ev.type === "tab" && ev.id && ev.id !== activeTab) {
+              activeTab = ev.id;
+              switched = true;
+              break;
+            }
+            continue;
+          }
+          current();
+          if (Date.now() - created >= 120000) break;
+          const polled = await request("/api/login/qrcode/client/login", { key, type: 3 }, {
+            cookies: {}, raw: true, persist: false, withCookies: true,
+          }, qr);
+          if (polled?.__event) {
+            if (polled.__event.type === "cancel") fail("signIn", "扫码登录已取消，请重新点击登录");
+            if (polled.__event.type === "tab" && polled.__event.id) {
+              activeTab = polled.__event.id;
+              switched = true;
+              break;
+            }
+            continue;
+          }
+          const { result, cookies } = polled;
+          switch (Number(result.code)) {
+            case 800:
+              prompt({ text: t("二维码已过期，正在刷新…") });
+              poll = 60;
+              break;
+            case 801:
+              prompt({ qr, text: t("请用网易云音乐 App 扫码，并在手机上确认登录") });
+              break;
+            case 802:
+              prompt({ qr, text: t("已扫码，请在手机上确认登录") });
+              break;
+            case 803: {
+              const verified = await verify(cookies, current);
+              current();
+              succeeded = true;
+              return verified;
+            }
+            default:
+              fail("failed", "网易云暂时无法完成扫码登录，请先在官方客户端完成安全验证后重试");
+          }
+        }
+        if (switched) continue;
+        continue;
       }
+
+      if (activeTab === "sms") {
+        smsPrompt();
+        while (Date.now() < deadline && activeTab === "sms") {
+          const ev = await waitNext(0);
+          if (!ev || ev.type === "cancel") fail("signIn", "扫码登录已取消，请重新点击登录");
+          if (ev.type === "tab" && ev.id) { activeTab = ev.id; break; }
+          const vals = ev.values || {};
+          if (ev.type === "action" && ev.id === "sendCode") {
+            const { phone, ctcode } = parsePhoneInput(vals.phone);
+            if (!/^\d{6,15}$/.test(phone)) {
+              smsPrompt({ error: t("请输入正确的手机号") });
+              continue;
+            }
+            smsPrompt({ busy: true, text: t("正在发送短信验证码…") });
+            try {
+              const res = await api("/api/sms/captcha/sent", { cellphone: phone, ctcode }, { cookies: {}, raw: true, persist: false });
+              if (Number(res?.code) === 200) {
+                smsCooldownUntil = Date.now() + 60000;
+                smsPrompt({ text: t("验证码已发送，请查收短信") });
+              } else {
+                smsPrompt({ error: neteaseAuthError(res, "短信验证码发送失败，请稍后重试") });
+              }
+            } catch (e) {
+              smsPrompt({ error: String(e?.message || e) });
+            }
+            continue;
+          }
+          if (ev.type === "submit") {
+            const { phone, ctcode } = parsePhoneInput(vals.phone);
+            const captcha = String(vals.captcha || "").trim();
+            if (!/^\d{6,15}$/.test(phone)) { smsPrompt({ error: t("请输入正确的手机号") }); continue; }
+            if (!captcha) { smsPrompt({ error: t("请输入短信验证码") }); continue; }
+            smsPrompt({ busy: true });
+            try {
+              const { result, cookies } = await api("/api/login/cellphone", {
+                phone, countrycode: ctcode, captcha, rememberLogin: "true",
+              }, { cookies: {}, raw: true, persist: false, withCookies: true });
+              if (Number(result?.code) !== 200) {
+                smsPrompt({ error: neteaseAuthError(result, "验证码登录失败，请检查验证码后重试") });
+                continue;
+              }
+              const merged = { ...parseCookieInput(result?.cookie), ...cookies };
+              if (!merged.MUSIC_U) {
+                smsPrompt({ error: neteaseAuthError(result, "网易云未返回有效登录凭据，请改用网页登录或扫码登录") });
+                continue;
+              }
+              const verified = await verify(merged, current);
+              current();
+              succeeded = true;
+              return verified;
+            } catch (e) {
+              smsPrompt({ error: String(e?.message || e) });
+            }
+          }
+        }
+        continue;
+      }
+
+      if (activeTab === "password") {
+        passwordPrompt();
+        while (Date.now() < deadline && activeTab === "password") {
+          const ev = await waitNext(0);
+          if (!ev || ev.type === "cancel") fail("signIn", "扫码登录已取消，请重新点击登录");
+          if (ev.type === "tab" && ev.id) { activeTab = ev.id; break; }
+          if (ev.type === "submit") {
+            const vals = ev.values || {};
+            const account = String(vals.account || "").trim();
+            const password = String(vals.password || "");
+            if (!account) { passwordPrompt({ error: t("请输入手机号或邮箱") }); continue; }
+            if (!password) { passwordPrompt({ error: t("请输入登录密码") }); continue; }
+            passwordPrompt({ busy: true });
+            try {
+              const md5Pwd = host.crypto.md5(password);
+              const isEmail = account.includes("@");
+              const endpoint = isEmail ? "/api/login" : "/api/login/cellphone";
+              const payload = isEmail
+                ? { username: account, password: md5Pwd, rememberLogin: "true" }
+                : (() => {
+                    const { phone, ctcode } = parsePhoneInput(account);
+                    return { phone, countrycode: ctcode, password: md5Pwd, rememberLogin: "true" };
+                  })();
+              const { result, cookies } = await api(endpoint, payload, {
+                cookies: {}, raw: true, persist: false, withCookies: true,
+              });
+              if (Number(result?.code) !== 200) {
+                passwordPrompt({ error: neteaseAuthError(result, "账号或密码错误，或触发了安全验证") });
+                continue;
+              }
+              const merged = { ...parseCookieInput(result?.cookie), ...cookies };
+              if (!merged.MUSIC_U) {
+                passwordPrompt({ error: neteaseAuthError(result, "网易云未返回有效登录凭据，请改用网页登录或扫码登录") });
+                continue;
+              }
+              const verified = await verify(merged, current);
+              current();
+              succeeded = true;
+              return verified;
+            } catch (e) {
+              passwordPrompt({ error: String(e?.message || e) });
+            }
+          }
+        }
+        continue;
+      }
+
+      if (activeTab === "web") {
+        webPrompt();
+        while (Date.now() < deadline && activeTab === "web") {
+          const ev = await waitNext(0);
+          if (!ev || ev.type === "cancel") fail("signIn", "扫码登录已取消，请重新点击登录");
+          if (ev.type === "tab" && ev.id) { activeTab = ev.id; break; }
+          if (ev.type === "submit") {
+            if (typeof host.webSignIn !== "function") {
+              webPrompt({ error: t("当前宿主环境不支持内置网页登录") });
+              continue;
+            }
+            webPrompt({ busy: true, text: t("请在弹出的官方页面中完成登录…") });
+            try {
+              const res = await host.webSignIn({
+                url: "https://music.163.com/#/login",
+                cookiesOf: "https://music.163.com/",
+                until: ["MUSIC_U"],
+                keepSignIn: true,
+              });
+              const jar = parseCookieInput(res?.cookie);
+              if (!jar.MUSIC_U) {
+                webPrompt({ error: t("未检测到登录凭据，请重试") });
+                continue;
+              }
+              const verified = await verify(jar, current);
+              current();
+              succeeded = true;
+              return verified;
+            } catch (e) {
+              const msg = String(e?.message || e || "");
+              if (/closed/i.test(msg)) {
+                webPrompt();
+              } else {
+                webPrompt({ error: msg || t("网页登录失败，请改用其他登录方式") });
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      if (activeTab === "cookie") {
+        cookiePrompt();
+        while (Date.now() < deadline && activeTab === "cookie") {
+          const ev = await waitNext(0);
+          if (!ev || ev.type === "cancel") fail("signIn", "扫码登录已取消，请重新点击登录");
+          if (ev.type === "tab" && ev.id) { activeTab = ev.id; break; }
+          if (ev.type === "submit") {
+            const vals = ev.values || {};
+            const jar = parseCookieInput(vals.cookie);
+            if (!jar.MUSIC_U) {
+              cookiePrompt({ error: t("未识别到 MUSIC_U，请检查粘贴的内容") });
+              continue;
+            }
+            cookiePrompt({ busy: true });
+            try {
+              const verified = await verify(jar, current);
+              current();
+              succeeded = true;
+              return verified;
+            } catch (e) {
+              cookiePrompt({ error: String(e?.message || e) });
+            }
+          }
+        }
+        continue;
+      }
+
+      activeTab = "qr";
     }
     fail("signIn", "扫码登录超时，请重新点击登录");
   } finally {
