@@ -748,6 +748,41 @@ export async function movePlaylistTrack({ id: value, from, to } = {}) {
   await api("/api/playlist/manipulate/tracks", { pid: playlistId, trackIds: JSON.stringify(ids), op: "update" });
 }
 
+export async function reorderPlaylists({ ids = [], mine = true } = {}) {
+  requireAccount();
+  const wanted = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(ids) ? ids : []) {
+    const pid = id(raw);
+    if (!seen.has(pid)) {
+      seen.add(pid);
+      wanted.push(pid);
+    }
+  }
+  if (!wanted.length) return;
+  const current = await playlists();
+  const group = current.filter((p) => Boolean(p.mine) === Boolean(mine));
+  const fixedIds = group.filter((p) => p.fixed).map((p) => String(p.id));
+  const movableSet = new Set(group.filter((p) => !p.fixed).map((p) => String(p.id)));
+  const ordered = [...fixedIds];
+  const added = new Set(fixedIds);
+  for (const pid of wanted) {
+    if (movableSet.has(pid) && !added.has(pid)) {
+      ordered.push(pid);
+      added.add(pid);
+    }
+  }
+  for (const p of group) {
+    const pid = String(p.id);
+    if (!added.has(pid)) {
+      ordered.push(pid);
+      added.add(pid);
+    }
+  }
+  if (ordered.length <= 1) return;
+  await api("/api/playlist/order/update", { ids: `[${ordered.join(",")}]` });
+}
+
 export async function followArtist({ id: value, on }) {
   requireAccount();
   const artistId = id(value);

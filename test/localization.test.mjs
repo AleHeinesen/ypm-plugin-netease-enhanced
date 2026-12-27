@@ -1680,3 +1680,34 @@ test("comment model extracts contentPicUrl, expressionUrl, and beReplied images"
   ]);
   assert.deepEqual(mapped.replyTo.images, ["https://p1.music.126.net/quoted.png"]);
 });
+
+test("reorderPlaylists updates created and collected playlist orders via /api/playlist/order/update", async () => {
+  const r = await runtime("zh-CN");
+  r.store.set("cookies", { MUSIC_U: "fixture-session" });
+  r.store.set("account", { id: "42" });
+  r.env.reply = (payload, url) => {
+    if (url.includes("/user/playlist")) {
+      return {
+        code: 200,
+        more: false,
+        playlist: [
+          { id: 100, name: "我喜欢的音乐", specialType: 5, userId: 42 },
+          { id: 101, name: "自建A", specialType: 0, userId: 42 },
+          { id: 102, name: "自建B", specialType: 0, userId: 42 },
+          { id: 201, name: "收藏A", specialType: 0, userId: 99 },
+          { id: 202, name: "收藏B", specialType: 0, userId: 99 },
+        ],
+      };
+    }
+    if (url.includes("/playlist/order/update")) {
+      return { code: 200 };
+    }
+    return { code: 200 };
+  };
+  await r.plugin.reorderPlaylists({ ids: ["102", "101"], mine: true });
+  await r.plugin.reorderPlaylists({ ids: ["202", "201"], mine: false });
+  const orderReqs = r.requests.filter((x) => x.url.includes("/playlist/order/update"));
+  assert.equal(orderReqs.length, 2);
+  assert.equal(orderReqs[0].payload.ids, "[100,102,101]");
+  assert.equal(orderReqs[1].payload.ids, "[202,201]");
+});
