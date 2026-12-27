@@ -26,16 +26,96 @@ function pairs(text) {
 export function session() { return host.storage.get("cookies") || {}; }
 export function hasSession() { return Boolean(session().MUSIC_U); }
 
+const LIKED_CACHE_FILE = "liked-cache.json";
+const LIKED_CACHE_KEYS = ["likedIds", "likedAt", "likedListId", "likedCover", "likedCoverAt"];
+
+function hostCacheApi() {
+  return typeof host !== "undefined" && host && host.cache &&
+    typeof host.cache.readText === "function" && typeof host.cache.write === "function"
+    ? host.cache : null;
+}
+
+function readLikedCacheBag() {
+  const cache = hostCacheApi();
+  if (!cache) return null;
+  let bag = {};
+  try {
+    const raw = cache.readText(LIKED_CACHE_FILE);
+    if (raw && raw.trim()) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) bag = parsed;
+    }
+  } catch (_) { /* ignore corrupt cache */ }
+  // One-time cleanup of legacy liked cache keys out of storage.json.
+  let migrated = false;
+  for (const key of LIKED_CACHE_KEYS) {
+    const legacy = host.storage.get(key);
+    if (legacy !== undefined && legacy !== null) {
+      if (!(key in bag)) bag[key] = legacy;
+      host.storage.remove(key);
+      migrated = true;
+    }
+  }
+  if (migrated) {
+    try { cache.write(LIKED_CACHE_FILE, JSON.stringify(bag)); } catch (_) { /* ignore */ }
+  }
+  return bag;
+}
+
+export function cacheGet(key) {
+  const bag = readLikedCacheBag();
+  if (bag) return key in bag ? bag[key] : null;
+  return host.storage.get(key);
+}
+
+export function cacheSet(key, value) {
+  const bag = readLikedCacheBag();
+  if (bag) {
+    bag[key] = value;
+    try { hostCacheApi().write(LIKED_CACHE_FILE, JSON.stringify(bag)); } catch (_) { /* ignore */ }
+    return;
+  }
+  host.storage.set(key, value);
+}
+
+export function cacheRemove(...keys) {
+  const bag = readLikedCacheBag();
+  if (bag) {
+    let changed = false;
+    for (const key of keys) {
+      if (key in bag) {
+        delete bag[key];
+        changed = true;
+      }
+      host.storage.remove(key);
+    }
+    if (changed) {
+      try { hostCacheApi().write(LIKED_CACHE_FILE, JSON.stringify(bag)); } catch (_) { /* ignore */ }
+    }
+    return;
+  }
+  for (const key of keys) host.storage.remove(key);
+}
+
+export function clearAllCacheData() {
+  host.storage.set("likedCoverEpoch", (host.storage.get("likedCoverEpoch") || 0) + 1);
+  for (const key of LIKED_CACHE_KEYS) host.storage.remove(key);
+  const cache = hostCacheApi();
+  if (cache && typeof cache.clear === "function") {
+    try { cache.clear(); } catch (_) { /* ignore */ }
+  }
+}
+
 // 封面缓存的失效代次：收藏、退出登录或换账号时递增，在途的封面请求返回后据此放弃写入。
 export function dropLikedCover() {
   host.storage.set("likedCoverEpoch", (host.storage.get("likedCoverEpoch") || 0) + 1);
-  host.storage.remove("likedCover");
-  host.storage.remove("likedCoverAt");
+  cacheRemove("likedCover", "likedCoverAt");
 }
 
 export function resetSession() {
   host.storage.set("sessionEpoch", (host.storage.get("sessionEpoch") || 0) + 1);
-  for (const key of ["cookies", "account", "likedIds", "likedAt", "likedListId"]) host.storage.remove(key);
+  for (const key of ["cookies", "account"]) host.storage.remove(key);
+  cacheRemove("likedIds", "likedAt", "likedListId");
   dropLikedCover();
 }
 
@@ -166,9 +246,7 @@ export async function verify(cookies = session(), checkCurrent = () => {}) {
   host.storage.set("cookies", updated);
   const old = host.storage.get("account");
   if (old?.id !== account.id) {
-    host.storage.remove("likedIds");
-    host.storage.remove("likedAt");
-    host.storage.remove("likedListId");
+    cacheRemove("likedIds", "likedAt", "likedListId");
     dropLikedCover();
   }
   host.storage.set("account", account);

@@ -71,7 +71,7 @@ async function runtime(language = "en") {
   const main = load(path.join(root, "index.js"));
   await main.link((specifier, ref) => load(path.resolve(path.dirname(ref.identifier), specifier)));
   await main.evaluate();
-  return { env, store, prompts, requests, openedURLs, plugin: main.namespace, models: modules.get(path.join(root, "models.js")).namespace, i18n: modules.get(path.join(root, "i18n.js")).namespace };
+  return { env, store, host: context.host, prompts, requests, openedURLs, plugin: main.namespace, models: modules.get(path.join(root, "models.js")).namespace, i18n: modules.get(path.join(root, "i18n.js")).namespace };
 }
 
 test("添加到歌单使用原始歌曲编号，且不会重复发送同一编号", async () => {
@@ -1710,4 +1710,31 @@ test("reorderPlaylists updates created and collected playlist orders via /api/pl
   assert.equal(orderReqs.length, 2);
   assert.equal(orderReqs[0].payload.ids, "[100,102,101]");
   assert.equal(orderReqs[1].payload.ids, "[202,201]");
+});
+
+test("clearCache wipes unified host.cache liked data while keeping account and cookies intact", async () => {
+  const r = await runtime("zh-CN");
+  const cacheFiles = new Map();
+  r.host.cache = {
+    invalidate: () => {},
+    readText: (name) => (cacheFiles.has(name) ? cacheFiles.get(name) : null),
+    write: (name, text) => { cacheFiles.set(name, String(text)); },
+    remove: (name) => { cacheFiles.delete(name); },
+    clear: () => { cacheFiles.clear(); },
+  };
+  r.store.set("cookies", { MUSIC_U: "keep-me" });
+  r.store.set("account", { id: "42", name: "User" });
+  r.store.set("likedIds", ["99"]); // legacy key in storage.json should migrate out
+  r.env.reply = (_payload, url) => {
+    if (url.includes("/song/like/get")) return { code: 200, ids: [1, 2] };
+    return { code: 200 };
+  };
+  await r.plugin.isLiked({ ids: ["1", "2"] });
+  assert.equal(r.store.has("likedIds"), false, "likedIds should be migrated out of storage.json");
+  assert.ok(cacheFiles.has("liked-cache.json"), "liked cache should live in unified host.cache");
+
+  await r.plugin.clearCache();
+  assert.equal(cacheFiles.size, 0, "clearCache should empty unified cache");
+  assert.deepEqual(r.store.get("cookies"), { MUSIC_U: "keep-me" }, "cookies must remain intact");
+  assert.deepEqual(r.store.get("account"), { id: "42", name: "User" }, "account must remain intact");
 });
