@@ -102,7 +102,7 @@ export function clearAllCacheData() {
   for (const key of LIKED_CACHE_KEYS) host.storage.remove(key);
   const cache = hostCacheApi();
   if (cache && typeof cache.clear === "function") {
-    try { cache.clear(); } catch (_) { /* ignore */ }
+    cache.clear();
   }
 }
 

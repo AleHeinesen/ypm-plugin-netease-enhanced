@@ -13,6 +13,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const offsetOf = (value) => Math.max(0, Math.floor(Number(value) || 0));
 const currentId = () => host.storage.get("account")?.id || "";
 const sessionKey = (userId) => `${userId}:${host.storage.get("sessionEpoch") || 0}`;
+// A late response must belong to the same account, session and cache generation.
+const likedKey = (userId) => sessionKey(userId) + "/" + (host.storage.get("likedCoverEpoch") || 0);
 const attachAdded = (track, added) => (track && added ? { ...track, added } : track);
 // 「我喜欢的音乐」固定是 specialType 5；自己的歌单列表里 creator 就是本人，接口偶尔不返回 creator。
 const isLikedPlaylist = (x, userId) => Number(x?.specialType) === 5 && (!userId || !x?.creator?.userId || String(x.creator.userId) === String(userId));
@@ -601,7 +603,7 @@ export async function removeFromPlaylist({ id: value, trackIds = [] }) {
 
 export async function playlists() {
   const user = requireAccount();
-  const key = sessionKey(user.id);
+  const key = likedKey(user.id);
   const result = [];
   // API 最多 1000 条一页；按 more 取完，不能静默丢失后面的歌单。
   for (let offset = 0; offset < 10000; offset += 1000) {
@@ -609,7 +611,7 @@ export async function playlists() {
     const items = j.playlist || [];
     for (const x of items) {
       const mapped = model.playlist(x, user.id);
-      if (mapped.fixed && mapped.id && sessionKey(currentId()) === key) {
+      if (mapped.fixed && mapped.id && likedKey(currentId()) === key) {
         likedPlaylistCache = { key, id: mapped.id };
       }
       result.push(mapped);
@@ -890,10 +892,10 @@ async function likedCover(listId) {
   const cached = cacheGet("likedCover");
   if (typeof cached === "string" && Date.now() - (cacheGet("likedCoverAt") || 0) < LIKED_PAGE_TTL) return cached;
   // 记下请求发出时的失效代次：期间收藏或退出登录，这份响应就不该再进缓存。
-  const epoch = host.storage.get("likedCoverEpoch") || 0;
+  const key = likedKey(currentId());
   const j = await api("/api/v6/playlist/detail", { id: listId, n: 0, s: 0 });
   const cover = String(j.playlist?.coverImgUrl || "");
-  if ((host.storage.get("likedCoverEpoch") || 0) === epoch) {
+  if (likedKey(currentId()) === key) {
     cacheSet("likedCover", cover);
     cacheSet("likedCoverAt", Date.now());
   }
@@ -902,8 +904,9 @@ async function likedCover(listId) {
 
 // 收藏时间由「我喜欢的音乐」歌单的 trackIds[].at 提供；like/get 只返回 id，顺序不是收藏时间。
 async function likedOrder(user) {
+  const key = likedKey(user.id);
   const listId = await likedPlaylistId(user);
-  if (!listId) return null;
+  if (!listId || likedKey(currentId()) !== key) return null;
   let j;
   try {
     // n=0 只要 trackIds，不把整张歌单的歌曲详情一起拉下来。
@@ -911,7 +914,7 @@ async function likedOrder(user) {
   } catch (e) {
     // 缓存的歌单编号失效时清掉，下次重新查找；登录问题仍然原样上报。
     if (e.code === "signIn") throw e;
-    cacheRemove("likedListId");
+    if (likedKey(currentId()) === key) cacheRemove("likedListId");
     return null;
   }
   const items = (j.playlist?.trackIds || []).map((x) => [String(x.id), Number(x.at) || 0]);
@@ -923,36 +926,38 @@ async function likedOrder(user) {
 
 async function likedIds() {
   const user = requireAccount();
+  const key = likedKey(user.id);
   const cached = cacheGet("likedIds");
   if (Array.isArray(cached) && Date.now() - (cacheGet("likedAt") || 0) < LIKED_TTL) return cached;
   const j = await api("/api/song/like/get", { uid: user.id });
   const ids = (j.ids || []).map(String);
-  cacheSet("likedIds", ids);
-  cacheSet("likedAt", Date.now());
+  if (likedKey(currentId()) === key) {
+    cacheSet("likedIds", ids);
+    cacheSet("likedAt", Date.now());
+  }
   return ids;
 }
 
 async function likedPlaylistId(user) {
-  const key = sessionKey(user.id);
+  const key = likedKey(user.id);
   if (likedPlaylistCache?.key === key) return likedPlaylistCache.id;
   const stored = cacheGet("likedListId");
   if (stored) {
-    if (sessionKey(currentId()) === key) likedPlaylistCache = { key, id: String(stored) };
+    if (likedKey(currentId()) === key) likedPlaylistCache = { key, id: String(stored) };
     return String(stored);
   }
   // 扫描开始时的失效代次：期间收藏或退出登录，列表里的封面就不要再写回。
-  const epoch = host.storage.get("likedCoverEpoch") || 0;
   for (let offset = 0; offset < 10000; offset += 1000) {
     const j = await api("/api/user/playlist", { uid: user.id, limit: 1000, offset, includeVideo: false });
     const items = j.playlist || [];
     const found = items.find((x) => isLikedPlaylist(x, user.id));
     if (found?.id != null) {
       const value = String(found.id);
-      if (sessionKey(currentId()) === key) {
+      if (likedKey(currentId()) === key) {
         likedPlaylistCache = { key, id: value };
         cacheSet("likedListId", value);
         // 列表里顺手就有封面，省一次详情请求；记下时间，过期后照常重新取。
-        if (found.coverImgUrl && (host.storage.get("likedCoverEpoch") || 0) === epoch) {
+        if (found.coverImgUrl) {
           cacheSet("likedCover", String(found.coverImgUrl));
           cacheSet("likedCoverAt", Date.now());
         }
@@ -966,12 +971,13 @@ async function likedPlaylistId(user) {
 
 async function likedSnapshot(refresh) {
   const user = requireAccount();
-  const key = sessionKey(user.id);
+  const key = likedKey(user.id);
   const ttl = refresh ? LIKED_TTL : LIKED_PAGE_TTL;
   if (likedCache?.key === key && Date.now() - likedCache.fetchedAt < ttl) return likedCache;
   let entries = null;
   let known = new Map();
   const playlistId = await likedPlaylistId(user);
+  if (likedKey(currentId()) !== key) return { key, fetchedAt: Date.now(), entries: [], known };
   if (playlistId) {
     // n=0 只要 trackIds 和收藏时间，详情按页再补；接口不保证顺序，按收藏时间倒序排。
     const j = await api("/api/v6/playlist/detail", { id: id(playlistId), n: 0, s: 0 });
@@ -988,12 +994,13 @@ async function likedSnapshot(refresh) {
     }
   }
   // 找不到红心歌单或详情缺少曲目编号时，回退到喜欢编号列表接口。
+  if (likedKey(currentId()) !== key) return { key, fetchedAt: Date.now(), entries: [], known };
   if (!entries) {
     entries = (await likedIds()).map((trackId) => ({ id: trackId, added: "" }));
     known = new Map();
   }
   const snapshot = { key, fetchedAt: Date.now(), entries, known };
-  if (sessionKey(currentId()) === key) {
+  if (likedKey(currentId()) === key) {
     likedCache = snapshot;
     // likedIds 的短缓存跟着排序结果走，isLiked 这类查询不用重新打接口。
     cacheSet("likedIds", entries.map((x) => x.id));
@@ -1202,8 +1209,8 @@ export async function home() {
     const account = host.storage.get("account");
     if (account?.id) {
       // 记下这次取封面的会话：请求在途时切换账号，A 的歌单编号和封面都不能算到 B 头上。
-      const key = sessionKey(account.id);
-      const sameSession = () => sessionKey(currentId()) === key;
+      const key = likedKey(account.id);
+      const sameSession = () => likedKey(currentId()) === key;
       try {
         const listId = await likedPlaylistId(account);
         if (listId && sameSession()) {
@@ -2057,6 +2064,7 @@ export async function playEnded({ track, played } = {}) {
 export async function clearCache() {
   likedCache = null;
   likedPlaylistCache = null;
+  radarCache = null;
   clearAllCacheData();
   return { cleared: true };
 }

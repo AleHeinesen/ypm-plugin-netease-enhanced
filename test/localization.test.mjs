@@ -1738,3 +1738,50 @@ test("clearCache wipes unified host.cache liked data while keeping account and c
   assert.deepEqual(r.store.get("cookies"), { MUSIC_U: "keep-me" }, "cookies must remain intact");
   assert.deepEqual(r.store.get("account"), { id: "42", name: "User" }, "account must remain intact");
 });
+
+for (const change of ["clear", "switch"]) {
+  test("late liked ids are discarded after " + change, async () => {
+    const r = await runtime("zh-CN");
+    const files = new Map();
+    r.host.cache = { readText: k => files.get(k), write: (k, v) => files.set(k, v), clear: () => files.clear() };
+    r.store.set("cookies", { MUSIC_U: "fixture" });
+    r.store.set("account", { id: "1" });
+    let finish;
+    r.env.reply = () => new Promise(resolve => { finish = resolve; });
+    const first = r.plugin.isLiked({ ids: ["11"] });
+    if (change === "clear") await r.plugin.clearCache();
+    else {
+      r.plugin.signOut();
+      r.store.set("account", { id: "2" });
+      r.store.set("cookies", { MUSIC_U: "second" });
+    }
+    finish({ code: 200, ids: [11] });
+    await first;
+    assert.equal(files.size, 0);
+    r.env.reply = () => ({ code: 200, ids: [22] });
+    assert.equal((await r.plugin.isLiked({ ids: ["22"] }))["22"], true);
+  });
+}
+
+test("clearing a pending home playlist lookup also blocks its cover request", async () => {
+  const { r } = await signedIn();
+  let finish;
+  let covers = 0;
+  r.env.reply = (payload, url) => {
+    if (url.endsWith("/eapi/user/playlist") && payload.uid === "42") {
+      return new Promise(resolve => { finish = resolve; });
+    }
+    if (String(payload.id) === "7") {
+      covers++;
+      return { code: 200, playlist: { id: 7, coverImgUrl: "https://example.invalid/old.jpg" } };
+    }
+    return { code: 200, result: [], list: [], data: { blocks: [], list: [], dailySongs: [] } };
+  };
+  const pending = r.plugin.home();
+  await waitUntil(() => finish, "expected liked playlist request");
+  await r.plugin.clearCache();
+  finish({ code: 200, playlist: [{ id: 7, specialType: 5 }] });
+  await pending;
+  assert.equal(covers, 0);
+  assert.equal(r.store.has("likedCover"), false);
+});
