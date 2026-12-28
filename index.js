@@ -445,7 +445,7 @@ export function signOut() {
   resetSession();
 }
 
-export async function search({ query = "", kind = "tracks", offset = 0 }) {
+export async function search({ query = "", kind = "tracks", offset = 0, deadline, signal }) {
   if (!query.trim()) return { [kind]: [], more: false };
   const types = { tracks: 1, albums: 10, artists: 100, playlists: 1000 };
   const names = { tracks: "songs", albums: "albums", artists: "artists", playlists: "playlists" };
@@ -453,13 +453,15 @@ export async function search({ query = "", kind = "tracks", offset = 0 }) {
   const mappers = { tracks: model.track, albums: model.album, artists: model.artist, playlists: (x) => model.playlist(x, currentId()) };
   if (!types[kind]) fail("unsupported", "不支持这种搜索类型");
   const start = offsetOf(offset);
-  const j = await api("/api/cloudsearch/pc", { s: query.trim(), type: types[kind], limit: PAGE, offset: start, total: true });
+  const timeoutMs = Number.isFinite(deadline) ? Math.min(20000, deadline - Date.now()) : undefined;
+  if (timeoutMs <= 0) throw new Error("deadline exceeded");
+  const j = await api("/api/cloudsearch/pc", { s: query.trim(), type: types[kind], limit: PAGE, offset: start, total: true }, { timeoutMs, signal });
   const r = j.result || {};
   const items = r[names[kind]] || [];
   // 不把 Array.map 的序号误传成 track 的 privilege 参数。
   const mapped = items.map((x) => mappers[kind](x));
   const total = r[counts[kind]];
-  return { [kind]: mapped, more: typeof total === "number" ? start + items.length < total : Boolean(r.hasMore), ...(typeof total === "number" ? { total } : {}) };
+  return { [kind]: mapped, nextOffset: start + items.length, more: typeof total === "number" ? start + items.length < total : Boolean(r.hasMore), ...(typeof total === "number" ? { total } : {}) };
 }
 
 export async function suggest({ query = "" }) {
@@ -487,12 +489,12 @@ async function details(ids) {
   return result;
 }
 
-export async function album({ id: value }) {
+export async function album({ id: value, signal }) {
   const albumId = id(value);
   const key = sessionKey(currentId());
-  const catalog = api(`/api/v1/album/${albumId}`);
+  const catalog = api(`/api/v1/album/${albumId}`, {}, { signal });
   // 收藏状态是账号数据，不在曲库详情中。旁路读取失败不能挡住曲目加载。
-  const status = hasSession()
+  const status = !signal && hasSession()
     ? api("/api/album/detail/dynamic", { id: albumId }, { timeoutMs: 2500, persist: false }).catch(() => null)
     : null;
   const [j, dynamic] = await Promise.all([catalog, status]);
@@ -791,17 +793,25 @@ export async function followArtist({ id: value, on }) {
   await api(`/api/artist/${on ? "sub" : "unsub"}`, { artistId, artistIds: `[${artistId}]` });
 }
 
-function normMatchText(s) {
-  return String(s || "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s\-_.,'"`~!?@#$%^&*()（）\[\]【】《》<>:：;；/\\|、，。！？·+]/g, "");
-}
-
-function stripTitleQualifiers(s) {
-  return String(s || "")
-    .replace(/\s*[\(\[（【][^)\]）】]*(?:feat\.?|ft\.?|remaster|version|ver\.?|live|伴奏|纯音乐|inst\.?)[^)\]）】]*[\)\]）】]/gi, "")
-    .trim();
+// Older hosts have no matcher. Preserve version text and require full credits
+// and known timing. A moved phrase also needs the same album.
+function legacyCatalogMatch(target, tracks) {
+  const norm = value => String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+  const credits = list => (list || []).map(a => norm(a?.name || a)).filter(Boolean).sort().join('\n');
+  const title = norm(target.name);
+  const words = title.split(' ');
+  const artists = credits(target.artists);
+  if (!artists || !(target.duration > 0)) return '';
+  let moved = '';
+  for (const t of tracks) {
+    if (credits(t.artists) !== artists || !(t.duration > 0) || Math.abs(t.duration - target.duration) > 2000) continue;
+    const other = norm(t.name);
+    if (other === title) return String(t.id);
+    if (words.length < 3 || !target.album || norm(t.album?.name) !== norm(target.album) ||
+        /[()【】\[\]]|\b(live|remix|cover|instrumental)\b/i.test(title)) continue;
+    if (words.some((_, i) => words.slice(i).concat(words.slice(0, i)).join(' ') === other)) moved = String(t.id);
+  }
+  return moved;
 }
 
 async function matchExternalTrackId(ext) {
@@ -810,57 +820,20 @@ async function matchExternalTrackId(ext) {
   const title = String(ext.name || "").trim();
   if (!title) return "";
   const artists = (Array.isArray(ext.artists) ? ext.artists : []).map((a) => String(a || "").trim()).filter(Boolean);
-  const durMs = Number(ext.duration) || 0;
-  const queries = [];
-  if (artists[0]) queries.push(`${title} ${artists[0]}`);
-  queries.push(title);
-  const targetTitle = normMatchText(title);
-  const targetCore = normMatchText(stripTitleQualifiers(title));
-  const targetArtists = artists.map(normMatchText).filter(Boolean);
-  const targetAlbum = normMatchText(ext.album);
-  const seen = new Set();
-  let bestId = "";
-  let bestScore = -1;
-
-  for (const q of queries) {
-    if (!q || seen.has(q)) continue;
-    seen.add(q);
-    let res;
-    try { res = await search({ query: q, kind: "tracks", offset: 0 }); } catch (_) { continue; }
-    for (const cand of res?.tracks || []) {
-      if (!cand?.id || !/^\d+$/.test(String(cand.id))) continue;
-      const candTitle = normMatchText(cand.name);
-      const candCore = normMatchText(stripTitleQualifiers(cand.name));
-      if (!candTitle) continue;
-      const titleExact = candTitle === targetTitle || (targetCore && candCore === targetCore);
-      const titleContains = candTitle.includes(targetTitle) || targetTitle.includes(candTitle);
-      if (!titleExact && !titleContains) continue;
-      const candArtists = (cand.artists || []).map((a) => normMatchText(a.name)).filter(Boolean);
-      const artistHit = targetArtists.some((ta) => candArtists.some((ca) => ca === ta || ca.includes(ta) || ta.includes(ca)));
-      const candAlbum = normMatchText(cand.album?.name);
-      const albumHit = Boolean(targetAlbum && candAlbum && (candAlbum === targetAlbum || candAlbum.includes(targetAlbum) || targetAlbum.includes(candAlbum)));
-      const diffMs = durMs > 0 && cand.duration > 0 ? Math.abs(cand.duration - durMs) : -1;
-      const maxDiff = Math.max(4000, durMs * 0.03);
-      if (!artistHit && !albumHit) {
-        if (!titleExact || diffMs < 0 || diffMs > 4000) continue;
-      } else if (diffMs > maxDiff && !(titleExact && artistHit && diffMs <= 8000)) {
-        continue;
-      }
-      let score = 0;
-      if (titleExact) score += 100;
-      else score += 40;
-      if (artistHit) score += 80;
-      if (albumHit) score += 30;
-      if (diffMs >= 0) score += Math.max(0, 20 - Math.round(diffMs / 250));
-      if (!cand.unavailable) score += 5;
-      if (score > bestScore) {
-        bestScore = score;
-        bestId = String(cand.id);
-      }
+  const pool = [];
+  const queries = artists[0] ? [title + ' ' + artists[0], title] : [title];
+  for (const query of queries) {
+    const result = await search({ query, kind: 'tracks', offset: 0 });
+    for (const t of result?.tracks || []) {
+      if (t?.id && /^\d+$/.test(String(t.id))) pool.push(t);
     }
-    if (bestScore >= 180) break;
+    if (!pool.length) continue;
+    const id = typeof host.matchTracks === 'function'
+      ? host.matchTracks(ext, pool).find(row => row.write === true)?.id
+      : legacyCatalogMatch(ext, pool);
+    if (id && pool.some(t => String(t.id) === String(id))) return String(id);
   }
-  return bestId;
+  return '';
 }
 
 export async function addToPlaylist({ id: value, trackIds = [], externalTracks = [] }) {
@@ -1630,22 +1603,27 @@ function normalizeQualityId(level) {
   return s || "high";
 }
 
-export async function qualities({ id: value }) {
+export async function qualities({ id: value, signal, matching = false }) {
   const songId = id(value);
   const fallbackAll = () => QUALITY_DISPLAY_ORDER.map((q) => ({ id: q, available: true }));
   const [detailRes, privRes] = await Promise.allSettled([
-    api("/api/song/music/detail/get", { songId }, { persist: false }),
-    api("/api/v3/song/detail", { c: JSON.stringify([{ id: songId }]) }, { persist: false }),
+    api("/api/song/music/detail/get", { songId }, { persist: false, signal }),
+    api("/api/v3/song/detail", { c: JSON.stringify([{ id: songId }]) }, { persist: false, signal }),
   ]);
   const detail = detailRes.status === "fulfilled" ? detailRes.value?.data || null : null;
   const priv = privRes.status === "fulfilled" ? privRes.value?.privileges?.[0] || null : null;
+  if (!detail && !priv && matching) throw detailRes.reason || privRes.reason || new Error("missing quality data");
   if (!detail && !priv) return fallbackAll();
 
-  const hasDetail = Boolean(detail && Object.values(QUALITY_DETAIL_FIELD).some((k) => detail[k]));
+  const hasTier = (info) => matching ? Number(info?.br) > 0 || Number(info?.size) > 0 : Boolean(info);
+  const hasDetail = Boolean(detail && Object.values(QUALITY_DETAIL_FIELD).some((k) => hasTier(detail[k])));
   const plLevel = priv?.plLevel ? String(priv.plLevel).toLowerCase() : "";
   const plRank = plLevel ? (QUALITY_RANK[plLevel] ?? 0) : null;
   const maxBrLevel = priv?.maxBrLevel ? String(priv.maxBrLevel).toLowerCase() : "";
   const maxRank = maxBrLevel ? (QUALITY_RANK[maxBrLevel] ?? 0) : null;
+  if (matching && !hasDetail && maxRank === null && plRank === null) {
+    throw detailRes.reason || privRes.reason || new Error("missing quality data");
+  }
   const fee = Number(priv?.fee || 0);
   const chargeList = Array.isArray(priv?.chargeInfoList) ? priv.chargeInfoList : [];
   const tierRateHint = { standard: 128000, high: 320000, lossless: 999000, hires: 1999000 };
@@ -1676,7 +1654,7 @@ export async function qualities({ id: value }) {
         opt.format = "flac";
       }
     }
-    const absent = hasDetail ? !info : (maxRank !== null && rank > maxRank);
+    const absent = Number(priv?.st) < 0 || (hasDetail ? !hasTier(info) : maxRank !== null && rank > maxRank);
     if (absent) {
       opt.available = false;
       opt.reason = t("暂无");

@@ -457,3 +457,49 @@ test("signIn() supports interactive SMS, password, web, and cookie tabs", async 
   assert.equal(acct.name, "邮箱用户");
   assert.ok(prompts.some((p) => p.tabs?.map((t) => t.id).join(",") === "qr,sms,password,web,cookie"));
 });
+
+test("catalog matching respects host write decisions and preserves recording fields", async () => {
+  let ranked = 0;
+  const r = await runtime({ matchTracks: (target, tracks) => {
+    ranked++;
+    return tracks.map(({ id }) => ({ id, write: id === "456" }));
+  } });
+  r.store.set("cookies", { MUSIC_U: "sess" });
+  r.store.set("account", { id: "42" });
+  r.env.reply = (p, url) => {
+    if (!url.endsWith("/cloudsearch/pc")) return { code: 200 };
+    const first = p.s.includes("Nova");
+    return { code: 200, result: { songCount: 60, songs: [{
+      id: first ? 123 : 456, name: first ? "Rain (Live)" : "Rain", dt: 180000, ar: [{ name: "Nova" }],
+      no: 3, cd: "02", isrc: "USABC2201234", alia: ["雨"], tns: ["雨天"],
+    }] } };
+  };
+  await r.plugin.addToPlaylist({ id: "7", externalTracks: [{ name: "Rain", artists: ["Nova"], duration: 180000 }] });
+  assert.equal(r.requests.at(-1).payload.trackIds, '["456"]');
+  assert.equal(ranked, 2);
+  const result = await r.plugin.search({ query: "Rain", matching: true });
+  const t = result.tracks[0];
+  assert.deepEqual(json([t.trackNo, t.disc, t.isrc, t.aliases]), [3, 2, "USABC2201234", ["雨", "雨天"]]);
+  assert.equal(result.nextOffset, 1);
+  await assert.rejects(r.plugin.search({ query: "Rain", deadline: Date.now() - 1 }));
+});
+
+test("legacy catalog matching rejects versions even without a host matcher", async () => {
+  const r = await runtime();
+  r.store.set("cookies", { MUSIC_U: "sess" });
+  r.store.set("account", { id: "42" });
+  r.env.reply = () => ({ code: 200, result: { songs: [{ id: 123, name: "Rain (Live)", dt: 180000, ar: [{ name: "Nova" }] }] } });
+  await assert.rejects(r.plugin.addToPlaylist({ id: "7", externalTracks: [{ name: "Rain", artists: ["Nova"], duration: 180000 }] }), { code: "unavailable" });
+});
+
+test("matching refuses empty tiers, unavailable rights and failed requests", async () => {
+  const r = await runtime();
+  const params = { id: "42", matching: true };
+  r.env.reply = () => ({ code: 200, data: {}, privileges: [{}] });
+  await assert.rejects(r.plugin.qualities(params));
+  r.env.reply = () => ({ code: 200, data: { h: { size: 9000000 } }, privileges: [{ st: -1 }] });
+  assert.equal((await r.plugin.qualities(params)).some(q => q.available), false);
+  r.env.reply = () => { throw new Error("offline"); };
+  await assert.rejects(r.plugin.qualities(params));
+  assert.ok((await r.plugin.qualities({ id: "42" })).every(q => q.available));
+});
