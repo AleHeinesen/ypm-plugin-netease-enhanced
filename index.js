@@ -1866,7 +1866,7 @@ async function resourceComments(threadId, { sort = "hot", offset = 0, cursor = "
   const more = Boolean(data.hasMore) && list.length > 0;
   return {
     comments: list.map(model.comment),
-    total: Number(data.totalCount) || 0,
+    total: data.totalCount ?? undefined,
     more,
     cursor: more ? formatCommentCursor(pageNo + 1, data.cursor) : "",
     sorts: COMMENT_SORTS,
