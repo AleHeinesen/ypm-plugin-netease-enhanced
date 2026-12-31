@@ -1555,6 +1555,84 @@ for (const [label, fields, expected] of [
   });
 }
 
+test("NetEase keeps comments, previews and quotes in the requested thread across sorts and pages", async () => {
+  const { plugin, env } = await runtime("zh-CN");
+  for (const [method, threadId, other] of [
+    ["comments", "R_SO_4_42", "R_AL_3_42"],
+    ["albumComments", "R_AL_3_42", "R_SO_4_42"],
+  ]) {
+    for (const sort of ["recommend", "hot", "new"]) {
+      const foreign = { commentId: 91, threadId: "R_SO_4_123", content: "foreign" };
+      env.reply = data => {
+        assert.equal(data.threadId, threadId);
+        if (data.pageNo === 1) return { code: 200, data: {
+          comments: [
+            foreign,
+            { ...foreign, threadId: other },
+            { commentId: 10, threadId, content: "local", beReplied: [foreign],
+              showFloorComment: { comments: [foreign, { commentId: 11, content: "preview" }] } },
+            { commentId: 12, content: "legacy", beReplied: [{ content: "quote" }] },
+          ],
+          totalCount: 120, hasMore: true, cursor: "next",
+        } };
+        assert.equal(data.cursor, "next");
+        return { code: 200, data: {
+          comments: [foreign, { commentId: 20, threadId, content: "second" }], hasMore: false,
+        } };
+      };
+      const first = await plugin[method]({ id: "42", sort });
+      assert.deepEqual(Array.from(first.comments, c => c.id), ["10", "12"]);
+      assert.equal(first.total, 120);
+      assert.equal(first.comments[0].replyTo, undefined);
+      assert.deepEqual(Array.from(first.comments[0].replies, c => c.id), ["11"]);
+      assert.equal(first.comments[1].replyTo.text, "quote");
+      const next = await plugin[method]({ id: "42", sort, offset: 2, cursor: first.cursor });
+      assert.deepEqual(Array.from(next.comments, c => c.id), ["20"]);
+      assert.equal(next.more, false);
+    }
+  }
+});
+
+test("NetEase skips a foreign-only page without looping on a repeated cursor", async () => {
+  const { plugin, env } = await runtime("zh-CN");
+  let requests = 0;
+  env.reply = data => {
+    requests++;
+    assert.ok(requests <= 3);
+    const threadId = data.pageNo === 2 ? data.threadId : "R_SO_4_123";
+    return { code: 200, data: {
+      comments: [{ threadId, commentId: data.pageNo }], totalCount: 90,
+      hasMore: true, cursor: data.pageNo === 1 ? "c1" : "c2",
+    } };
+  };
+  const first = await plugin.comments({ id: "42", sort: "recommend" });
+  assert.deepEqual(Array.from(first.comments, c => c.id), ["2"]);
+  assert.equal(first.cursor, "p3|c2");
+  const last = await plugin.comments({ id: "42", sort: "recommend", offset: 1, cursor: first.cursor });
+  assert.equal(last.comments.length, 0);
+  assert.equal(last.more, false);
+  assert.equal(requests, 3);
+});
+
+test("NetEase floor replies belong to the requested song or album and parent", async () => {
+  const { plugin, env } = await runtime("zh-CN");
+  for (const [method, threadId] of [["commentReplies", "R_SO_4_42"], ["albumCommentReplies", "R_AL_3_42"]]) {
+    env.reply = (data, url) => {
+      assert.ok(url.endsWith("/resource/comment/floor/get"));
+      assert.equal(data.threadId, threadId);
+      assert.equal(String(data.parentCommentId), "10");
+      return { code: 200, data: { comments: [
+        { commentId: 12, threadId: "R_SO_4_333", parentCommentId: 10 },
+        { commentId: 13, threadId, parentCommentId: 90 },
+        { commentId: 14, parentCommentId: 10 },
+        { commentId: 15, threadId },
+      ] } };
+    };
+    const result = await plugin[method]({ id: "42", commentId: "10" });
+    assert.deepEqual(Array.from(result.comments, c => c.id), ["14", "15"]);
+  }
+});
+
 test("评论游标分页即使某页不足20条也能继续翻页，推荐排序用 sortType=99，且支持专辑评论及楼层回复", async () => {
   const r = await runtime("zh-CN");
   r.env.reply = (payload, url) => {

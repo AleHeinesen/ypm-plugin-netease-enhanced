@@ -1849,7 +1849,7 @@ function formatCommentCursor(nextPageNo, upstream) {
   return `p${nextPageNo}|${c}`;
 }
 
-async function resourceComments(threadId, { sort = "hot", offset = 0, cursor = "" } = {}) {
+async function resourceComments(threadId, { sort = "hot", offset = 0, cursor = "" } = {}, skips = 0) {
   const { pageNo, upstream } = parseCommentCursor(cursor, offset);
   const sortType = sort === "recommend" ? 99 : sort === "new" ? 3 : 2;
   const payload = {
@@ -1863,12 +1863,19 @@ async function resourceComments(threadId, { sort = "hot", offset = 0, cursor = "
   const j = await api("/api/v2/resource/comments", payload);
   const data = j.data || {};
   const list = Array.isArray(data.comments) ? data.comments : [];
-  const more = Boolean(data.hasMore) && list.length > 0;
+  const comments = model.threadComments(list, threadId);
+  const next = String(data.cursor ?? "");
+  const advance = data.hasMore && list.length > 0 && next;
+  // An empty page stops the host. Skip only filtered pages with a fresh cursor.
+  if (!comments.length && advance && next !== upstream && skips < 2) {
+    return resourceComments(threadId, { sort, offset, cursor: formatCommentCursor(pageNo + 1, next) }, skips + 1);
+  }
+  const more = Boolean(advance && comments.length);
   return {
-    comments: list.map(model.comment),
+    comments,
     total: data.totalCount ?? undefined,
     more,
-    cursor: more ? formatCommentCursor(pageNo + 1, data.cursor) : "",
+    cursor: more ? formatCommentCursor(pageNo + 1, next) : "",
     sorts: COMMENT_SORTS,
   };
 }
@@ -1885,10 +1892,11 @@ async function resourceCommentReplies(threadId, { commentId, cursor = "" } = {})
   });
   const data = j.data || {};
   const list = Array.isArray(data.comments) ? data.comments : [];
+  const comments = model.threadComments(list, threadId, parentId);
   return {
-    comments: list.map(model.comment),
-    total: Number(data.totalCount) || list.length,
-    more: Boolean(data.hasMore) && list.length > 0,
+    comments,
+    total: Number(data.totalCount) || comments.length,
+    more: Boolean(data.hasMore) && comments.length > 0,
     cursor: data.time !== undefined && data.time !== null ? String(data.time) : "",
   };
 }

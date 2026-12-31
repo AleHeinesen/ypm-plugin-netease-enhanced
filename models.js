@@ -130,7 +130,22 @@ function commentImages(x = {}) {
   return out;
 }
 
-export function comment(x = {}) {
+// Ranked lists can include promoted comments from a different resource.
+// Older responses, floor replies and quotes may omit their thread entirely.
+function inThread(row, threadId) {
+  const actual = sid(row?.threadId).trim();
+  return row && (!actual || !threadId || actual === threadId);
+}
+
+export function threadComments(rows, threadId, parentId = "") {
+  return rows.filter(row => {
+    if (!inThread(row, threadId)) return false;
+    const parent = sid(row.parentCommentId);
+    return !parentId || !parent || parent === "0" || parent === parentId;
+  }).map(row => comment(row, threadId));
+}
+
+export function comment(x = {}, threadId = "") {
   const user = x.user || {};
   const replied = Array.isArray(x.beReplied) ? x.beReplied[0] : null;
   const floor = x.showFloorComment && typeof x.showFloorComment === "object" ? x.showFloorComment : null;
@@ -146,7 +161,7 @@ export function comment(x = {}) {
     location: String(x.ipLocation?.location || "").trim(),
   };
   if (images.length) result.images = images;
-  if (replied) {
+  if (inThread(replied, threadId)) {
     const repliedImages = commentImages(replied);
     result.replyTo = {
       id: sid(replied.beRepliedCommentId),
@@ -156,7 +171,7 @@ export function comment(x = {}) {
     if (repliedImages.length) result.replyTo.images = repliedImages;
   }
   if (Array.isArray(floor?.comments) && floor.comments.length) {
-    result.replies = floor.comments.map(comment);
+    result.replies = threadComments(floor.comments, threadId, result.id);
     if (result.replyCount < result.replies.length) result.replyCount = result.replies.length;
   }
   return result;
